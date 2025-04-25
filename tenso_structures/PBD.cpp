@@ -77,6 +77,7 @@ void extract_submesh(
 }
 
 int globalCount = 0;
+
 void PBD::analyzeDistortion() {
   double maxRelDistortion = -1.;
   double distortionSum = 0;
@@ -290,8 +291,9 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
     VpatchIMapped2D.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
     // igl::writeOBJ("patch"+to_string(i)+"_flatened.obj", VpatchIMapped2D,
     // FpatchI);
+
   } else {
-    VpatchIMapped = oldArapGuessesPerPatch[i];
+    VpatchIMapped = patch2DVertices[i];
   }
 
   // Step 3: Setup ARAP
@@ -315,14 +317,16 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
     return;
   }
   // update the saved guess
-  oldArapGuessesPerPatch[i] = VpatchIMapped;
-  MatrixXd UVArap;
-  UVArap.resize(VpatchIMapped.rows(), 3);
-  UVArap.setZero();
-  UVArap.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
+  patch2DVertices[i] = VpatchIMapped;
+  patch2DFaces[i] = FpatchI;
+
+  MatrixXd patchMappedTemp;
+  patchMappedTemp.resize(VpatchIMapped.rows(), 3);
+  patchMappedTemp.setZero();
+  patchMappedTemp.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
   // igl::writeOBJ("iteration_"+ to_string(globIteration)
   // +"_patch"+to_string(i)+"_arap.obj", UVArap, FpatchI);
-  igl::edge_lengths(UVArap, FpatchI, edgeLengths2D);
+  igl::edge_lengths(patchMappedTemp, FpatchI, edgeLengths2D);
 }
 
 MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
@@ -497,7 +501,7 @@ bool PBD::init_IsometricBendingConstraint(const Vector3d &p0,
   return true;
 }
 
-// ok
+
 bool PBD::solve_IsometricBendingConstraint(
     const Vector3d &p0, const Vector3d &p1, const Vector3d &p2,
     const Vector3d &p3, const Matrix4d &Q, Vector3d &corr0, Vector3d &corr1,
@@ -538,10 +542,8 @@ bool PBD::solve_IsometricBendingConstraint(
   }
   return false;
 }
-// ok
+
 void PBD::solveBendingConstraint() {
-  // for each pair of adjacent triangles, precomputed from restshape (2D pattern
-  // TODO)
   for (int j = 0; j < e4size; j++) {
     Vector3d deltap0, deltap1, deltap2, deltap3;
 
@@ -564,7 +566,6 @@ void PBD::solveBendingConstraint() {
   }
 }
 
-// ok
 bool PBD::solve_DistanceConstraint(int v0, int v1, Vector3d &corr0,
                                    Vector3d &corr1) {
   Vector3d p0 = p.row(v0);
@@ -595,7 +596,7 @@ bool PBD::solve_DistanceConstraint(int v0, int v1, Vector3d &corr0,
   corr1 = -corr;
   return true;
 }
-// ok
+
 void PBD::solveStretchConstraint() { /*each edges distance should remain, since
                                         we iterate over every face we iterate
                                         over every edge twice- but that should
@@ -634,50 +635,4 @@ void PBD::Solve(int num_ite, int sub_step)
     if ((global_iteration % sub_step) == 0)
       edgeLengthsUpdate(global_iteration);
   }
-}
-
-void scaleV(MatrixXd &Vscaled, MatrixXd &V) {
-  // Compute the bounding box of the mesh
-  Eigen::Vector3d min_corner = V.colwise().minCoeff();
-  Eigen::Vector3d max_corner = V.colwise().maxCoeff();
-
-  // Calculate the current size in X and Y dimensions
-  double x_size = max_corner(0) - min_corner(0);
-  double y_size = max_corner(1) - min_corner(1);
-
-  // Find the limiting dimension (the one that will reach 200 first)
-  double scale_factor = 1.0;
-  if (x_size > 0 && y_size > 0) {
-    double x_scale = 180.0 / x_size;
-    double y_scale = 180.0 / y_size;
-    scale_factor = std::min(x_scale, y_scale);
-  }
-  cout << "the scale factor is " << scale_factor << endl;
-
-  // Center the mesh at the origin (in X-Y plane)
-  Eigen::Vector3d center;
-  center << (min_corner(0) + max_corner(0)) / 2.0,
-      (min_corner(1) + max_corner(1)) / 2.0,
-      0; // Keep Z as is
-
-  // Apply scaling and centering
-  for (int i = 0; i < Vscaled.rows(); i++) {
-    // Center the mesh
-    Vscaled(i, 0) -= center(0);
-    Vscaled(i, 1) -= center(1);
-
-    // Scale the mesh
-    Vscaled(i, 0) *= scale_factor;
-    Vscaled(i, 1) *= scale_factor;
-    Vscaled(i, 2) *= scale_factor; // Also scale Z to maintain proportions
-  }
-  // make bottom left 0,0
-  double minx = abs(Vscaled.col(0).minCoeff());
-  double miny = abs(Vscaled.col(1).minCoeff());
-  for (int i = 0; i < Vscaled.rows(); i++) {
-    Vscaled(i, 0) += minx;
-    Vscaled(i, 1) += miny;
-  }
-  //    Vscaled.col(0) += minx;
-  //    Vscaled.col(1) += abs(Vscaled.col(1).minCoeff());
 }

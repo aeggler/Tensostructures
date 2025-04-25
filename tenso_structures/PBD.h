@@ -61,7 +61,9 @@ private:
     std::map<int, std::vector<int> > map2dTo3D;
     std::map<int, int> map2DIdToPatch;
     std::vector<std::vector<int> > perPatch2DVert;
-    std::vector<MatrixXd> oldArapGuessesPerPatch;
+//    std::vector<MatrixXd> oldArapGuessesPerPatch;
+    std::vector<MatrixXd> patch2DVertices;
+    std::vector<MatrixXi> patch2DFaces;
     std::unordered_set<int> globalBoundary;
     VectorXi globalBoundaryVector;
 
@@ -101,9 +103,22 @@ private:
     void solveCollisionConstraint();
     void findGroundPoints(MatrixXd& groundPositions,MatrixXd& groundAngles,  MatrixXd& goalPositions);
 public:
+    void get2DPatches(std::vector<MatrixXd>& patchVert, std::vector<MatrixXi>& patchFaces){
+        int size = perPatch2DVert.size();
+        patchVert.resize(size);
+        patchFaces.resize(size);
+        for(int i = 0 ; i<size; i++){
+            patchFaces[i].resize(patch2DFaces[i].rows(), patch2DFaces[i].cols());
+            patchFaces[i]= patch2DFaces[i];
+
+            patchVert[i].resize(patch2DVertices[i].rows(), patch2DVertices[i].cols());
+            patchVert[i] = patch2DVertices[i];
+        }
+    }
     MatrixXd getNonTensileV(){return nonTensileV; }
     void analyzeDistortion();
     MatrixXd getRestLengths () { return restLengths;}
+
     void externalUpdateVertices(MatrixXd &VUpdate){
         assert(VUpdate.rows() == V.rows());
         V = VUpdate;
@@ -212,7 +227,8 @@ public:
 
         igl::connected_components(adjMatrix, perIdxComponent, listOfSizes);
         numPatches = perIdxComponent.maxCoeff()+1;
-        oldArapGuessesPerPatch.resize(numPatches);
+        patch2DVertices.resize(numPatches);
+        patch2DFaces.resize(numPatches);
         cout<<"we have a total of "<<numPatches<<" patches"<<endl;
 
         Eigen::VectorXd sqrD;
