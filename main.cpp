@@ -764,9 +764,10 @@ void SetToolBar() {
         MatrixXd subV, nonTensileV;
         MatrixXi subF, nonTensileF;
 
-        MinAlign.getDataForSimulation(V,F,cornerSet,
+        MinAlign.getDataForSimulation(V,F,
+//                                      cornerSet,
                                       boundarySet,anchorVert,
-                                      boundToFullIdx,fullToBoundIdx,
+//                                      boundToFullIdx,fullToBoundIdx,
                                       subV,subF,nonTensileV,
                                       nonTensileF);
         

@@ -605,9 +605,14 @@ private:
       int IndexV, IndexC;
       VertexComponent(i, IndexV, IndexC);
       ScalarType CurrVal = currPosition[IndexV].V(IndexC);
+      if(std::find(manualFixed.begin(), manualFixed.end(), i)== manualFixed.end()){
+          x[i] = model.addVar(-GRB_INFINITY, GRB_INFINITY, CurrVal,
+                                GRB_CONTINUOUS, "x_" + std::to_string(i));
+      }else{
+          x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
+                                GRB_CONTINUOUS, "x_" + std::to_string(i));
+        }
 
-      x[i] = model.addVar(-GRB_INFINITY, GRB_INFINITY, CurrVal, GRB_CONTINUOUS,
-                          "x_" + std::to_string(i));
     }
   }
 
@@ -1134,11 +1139,11 @@ public:
   }
 
   void getDataForSimulation(MatrixXd &_V, MatrixXi &_F, // from opt
-                            std::set<int> &_cornerSet,
+//                            std::set<int> &_cornerSet,
                             std::set<int> &_boundarySet,
                             std::set<int> &_anchorVert, // from opt
-                            std::map<int, int> &_boundToFullIdx,
-                            std::map<int, int> &_fullToBoundIdx, // from opt
+//                            std::map<int, int> &_boundToFullIdx,
+//                            std::map<int, int> &_fullToBoundIdx, // from opt
                             MatrixXd &_subV,
                             MatrixXi &_subF, // read from submesh!
                             MatrixXd &_nonTensileV, MatrixXi &_nonTensileF) {
@@ -1148,13 +1153,13 @@ public:
     // Geo::convertGeoToEigen(VertPosTarget, Faces, _nonTensileV, _nonTensileF);
     EigenInterface<ScalarType>::GetTriMeshData(VertPosTarget, Faces,
                                                _nonTensileF, _nonTensileV);
-    _cornerSet = cornerSet;
+//    _cornerSet = cornerSet;
     _boundarySet = boundarySet;
     for (int i = 0; i < Fixed.size(); i++) {
       _anchorVert.insert(Fixed[i]);
     }
-    _boundToFullIdx = boundToFullIdx;
-    _fullToBoundIdx = fullToBoundIdx;
+//    _boundToFullIdx = boundToFullIdx;
+//    _fullToBoundIdx = fullToBoundIdx;
     // read the submesh too
     _subV = subV;
     _subF = subF;
