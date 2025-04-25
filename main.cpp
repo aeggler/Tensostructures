@@ -286,6 +286,7 @@ void InitPatches() {
 void UpdatePathFromDecomposer() {
   PatchM.GetAllSideGlobalEdges(Boundary);
   PatchM.GetAllCorners(BoundaryVerts);
+  // todo! Here we need the file with the submeshes for each patch !
   MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
 }
 
@@ -770,12 +771,16 @@ void SetToolBar() {
 //                                      boundToFullIdx,fullToBoundIdx,
                                       subV,subF,nonTensileV,
                                       nonTensileF);
-        
+        cout<<"finished get data for simulation"<<endl;
+        if(subV.rows() == 0) {
+          std::cout << "No data for simulation submesh! Will crash, sorry..." << std::endl;
+          return;
+        }
         PBD testPBD(V, F, boundarySet,
                     anchorVert, subV, 
                     subF, nonTensileV,
                     nonTensileF);
-
+        cout<<"finished PBD init"<<endl;
         testPBD.Solve(50,5);
       }
     }

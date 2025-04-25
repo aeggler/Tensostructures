@@ -1147,7 +1147,7 @@ public:
                             MatrixXd &_subV,
                             MatrixXi &_subF, // read from submesh!
                             MatrixXd &_nonTensileV, MatrixXi &_nonTensileF) {
-
+cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     // Geo::convertGeoToEigen(SolvedPos, Faces, _V, _F);
     EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, _F, _V);
     // Geo::convertGeoToEigen(VertPosTarget, Faces, _nonTensileV, _nonTensileF);
@@ -1184,6 +1184,8 @@ public:
              std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
              std::vector<std::vector<int>> &_Faces) {
     _Faces = Faces;
+
+    cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary vertices"<<endl;
     // new one
     VertPosTarget = VertPos;
     Geo::Box3<ScalarType> BBox;
