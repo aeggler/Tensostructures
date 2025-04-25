@@ -116,7 +116,7 @@ public:
         }
     }
     MatrixXd getNonTensileV(){return nonTensileV; }
-    void analyzeDistortion();
+    double analyzeDistortion();
     MatrixXd getRestLengths () { return restLengths;}
 
     void externalUpdateVertices(MatrixXd &VUpdate){
@@ -130,6 +130,7 @@ public:
     PBD(){}
     PBD(MatrixXd &V, MatrixXi& F, std::set<int>& boundaryVert, std::set<int>& anchorSet, MatrixXd& subV, MatrixXi& subF, MatrixXd& nonTensileV, MatrixXi& nonTensileF
     ){
+        cout<<"starting the PBD constructor"<<endl;
         std::time_t t = std::time(nullptr);
         std::tm* now = std::localtime(&t);
 
@@ -142,6 +143,7 @@ public:
                   << now->tm_min<<"-"
                   <<now->tm_sec;
         outFile.open("output_"+timestamp.str()+".txt");
+        cout<<"starting initializing the PBD"<<endl;
         this->V = V; V_initial = V;
         this->F = F; F_initial = F;
         this->boundaryVert = boundaryVert;
@@ -151,20 +153,20 @@ public:
         //igl::writeOBJ("subMesh.obj", subV, subF);
         this-> nonTensileV = nonTensileV;
         this-> nonTensileF = nonTensileF;
-
+        cout<<"finished initializing the PBD"<<endl;
         igl::adjacency_list(F, vvAdj);
 
         numVert = V.rows();
         numFace = F.rows();
         E = extractEdges(F);
-
+cout<<"binary search and create the edge list"<<endl;
         VectorXi globB;
         igl::boundary_loop(F, globB);
         for(int i=0; i<globB.size(); i++){
             globalBoundary.insert(globB(i));
         }
         globalBoundaryVector = globB;
-
+cout<<"binary search boundary done"<<endl;
         vel = MatrixXd::Zero(numVert, 3);
         p = V;
         timestep = 0.07;
@@ -176,7 +178,7 @@ public:
         w = 0;// TODO , set the parameters !
         grav = 9.81;
         dampingFactor = 0.3;
-
+cout<<"set some parameters"<<endl;
         //preComputeConstraintsForRestshape
         igl::edge_lengths(V, F, restLengths);
         restLengths *= shrinkingCoeff;
@@ -185,7 +187,7 @@ public:
         e4size = e4list.rows();
         Q.resize(e4size);
         // todo not sure if we actually need bending much...
-
+cout<<"created edge list"<<endl;
         for(int j= 0; j<e4size; j++){
             int id0 = e4list(j, 0);
             int id1 = e4list(j, 1);
@@ -193,7 +195,7 @@ public:
             int id3 = e4list(j, 3);
             init_IsometricBendingConstraint(V.row(id0), V.row(id1), V.row(id2), V.row(id3), Q(j));
         }
-
+cout<<"init bending constraints done"<<endl;
         for(int i = 0 ; i<F.rows(); i++){
             for(int j = 0 ; j<3; j++){
                 int v0= F(i, j);
@@ -217,14 +219,15 @@ public:
 
             }
         }
+        cout<<"further done"<<endl;
         MatrixXd currentEdgeLengths;
         igl::edge_lengths(V, F, currentEdgeLengths );
         MatrixXd currentStretch = (restLengths.array() /currentEdgeLengths.array());
-
+        cout<<"setup mapping "<<subF.rows()<<endl;
         // things for the 2d mapping
         SparseMatrix<int> adjMatrix;
         igl::adjacency_matrix(subF, adjMatrix);
-
+cout<<"adjacency matrix done"<<endl;
         igl::connected_components(adjMatrix, perIdxComponent, listOfSizes);
         numPatches = perIdxComponent.maxCoeff()+1;
         patch2DVertices.resize(numPatches);

@@ -78,7 +78,10 @@ void extract_submesh(
 
 int globalCount = 0;
 
-void PBD::analyzeDistortion() {
+double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
+                              double maxAllowed_Stretch,
+                              double maxAllowed_DistanceFromPosition
+                              ) {
   double maxRelDistortion = -1.;
   double distortionSum = 0;
   int maxDistortionIndex1, maxDistortionIndex2;
@@ -156,6 +159,14 @@ void PBD::analyzeDistortion() {
           << maxRelDistortion * 100 << " % , occurs between verts "
           << maxDistortionIndex1 << " and " << maxDistortionIndex2 << endl
           << endl;
+
+  VectorXd diff = V-V_initial.rowwise().norm();
+  double maxDiff = diff.maxCoeff();
+  bool distanceThereshold = maxDiff<maxAllowed_DistanceFromPosition;
+  bool averageStretch = avg<maxAllowed_AverageStretch;
+  bool maxStretch = maxRelDistortion<maxAllowed_Stretch;
+  return (distanceThereshold && averageStretch && maxStretch);
+
 }
 void PBD::edgeLengthsUpdate(int globIteration) {
   //    restLengths*= (1/0.9);
@@ -257,7 +268,6 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   // Step 1 extract the mesh
   MatrixXd VpatchI;
   extract_submesh(V, F, patch, VpatchI, FpatchI, mapPatchToFull);
-  // igl::writeOBJ("patch"+to_string(i)+"_extracted.obj", VpatchI, FpatchI);
   MatrixXd extractedEdgeLengths;
   igl::edge_lengths(VpatchI, FpatchI, extractedEdgeLengths);
   double avgOrig =
@@ -289,8 +299,6 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
     cout << "changed scale to " << scale << endl;
     MatrixXd VpatchIMapped2D = MatrixXd::Zero(VpatchIMapped.rows(), 3);
     VpatchIMapped2D.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
-    // igl::writeOBJ("patch"+to_string(i)+"_flatened.obj", VpatchIMapped2D,
-    // FpatchI);
 
   } else {
     VpatchIMapped = patch2DVertices[i];
@@ -324,8 +332,6 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   patchMappedTemp.resize(VpatchIMapped.rows(), 3);
   patchMappedTemp.setZero();
   patchMappedTemp.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
-  // igl::writeOBJ("iteration_"+ to_string(globIteration)
-  // +"_patch"+to_string(i)+"_arap.obj", UVArap, FpatchI);
   igl::edge_lengths(patchMappedTemp, FpatchI, edgeLengths2D);
 }
 
@@ -465,7 +471,7 @@ MatrixXd PBD::timeStep() {
   // (16) Velocity update only for collision , see above
   return x_new;
 }
-// oke
+
 bool PBD::init_IsometricBendingConstraint(const Vector3d &p0,
                                           const Vector3d &p1,
                                           const Vector3d &p2,
@@ -622,17 +628,23 @@ void PBD::solveConstrainedVerticesOnBoundary() {
 }
 
 void PBD::Solve(int num_ite, int sub_step) 
-{
+{ cout<<"starting the solver"<<endl;
   int global_iteration =0;
   for (size_t s = 0; s < num_ite; s++) {
+      cout<<"iteration "<<s<<endl;
+     global_iteration++;
+    // every few iteration update the 2D map
+    if ((global_iteration % sub_step) == 1){
+        cout<<"in edge length update"<<endl;
+        edgeLengthsUpdate(global_iteration);
+    }
+    cout<<"doing a time step next"<<endl;
     timeStep();
 
     MatrixXd color;
-    global_iteration++;
+    cout<<"computing stress and visualizing"<<endl;
     MatrixXd Vtemp = computeStressAndVisualize(global_iteration,color);
+    cout<<"fin interation "<<endl;
 
-    // every few iteration update the 2D map
-    if ((global_iteration % sub_step) == 0)
-      edgeLengthsUpdate(global_iteration);
   }
 }
