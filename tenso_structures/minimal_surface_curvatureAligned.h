@@ -605,10 +605,12 @@ private:
       int IndexV, IndexC;
       VertexComponent(i, IndexV, IndexC);
       ScalarType CurrVal = currPosition[IndexV].V(IndexC);
-      if(std::find(manualFixed.begin(), manualFixed.end(), i)== manualFixed.end()){
+      if(std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end()){
+
           x[i] = model.addVar(-GRB_INFINITY, GRB_INFINITY, CurrVal,
                                 GRB_CONTINUOUS, "x_" + std::to_string(i));
       }else{
+          cout<<"one of the manually fixed positions "<<i<<endl;
           x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
                                 GRB_CONTINUOUS, "x_" + std::to_string(i));
         }
@@ -1312,8 +1314,8 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     // readInputAndPrep();
     FixAnchor = false;
     UseCotangent = true;
-    secondIterationOptPerform =
-        true; // in general we want a second iteration to be performed
+    secondIterationOptPerform = true;
+//        false; // in general we want a second iteration to be performed
 
     SecondStepWeight =
         false; // TODO bring back ! optimize interpolation weights for even
