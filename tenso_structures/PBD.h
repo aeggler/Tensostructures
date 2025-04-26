@@ -116,7 +116,10 @@ public:
         }
     }
     MatrixXd getNonTensileV(){return nonTensileV; }
-    double analyzeDistortion();
+    double analyzeDistortion(double maxAllowed_AverageStretch,
+        double maxAllowed_Stretch,
+        double maxAllowed_DistanceFromPosition
+        );
     MatrixXd getRestLengths () { return restLengths;}
 
     void externalUpdateVertices(MatrixXd &VUpdate){
