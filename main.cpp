@@ -1,11 +1,11 @@
-//including external gui and GL stuff
+// including external gui and GL stuff
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl2.h"
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 
-//including std libs
+// including std libs
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -18,25 +18,25 @@
 #define GL_SILENCE_DEPRECATION
 #endif
 
-//including TracineLib Stuff
-#include "mesh_functions.h"
-#include <UI/orbitball.h>
-#include "IO/io_obj.h"
-#include <GL_functions/GLDrawField.h>
-#include <GL_functions/GLDrawMesh.h>
-#include <box3.h>
-#include <point3.h>
+// including TracineLib Stuff
 #include "IO/file_path_functions.h"
 #include "IO/io_field.h"
-//#include <IO/io_features.h>
+#include "IO/io_obj.h"
+#include "mesh_functions.h"
+#include <GL_functions/GLDrawField.h>
+#include <GL_functions/GLDrawMesh.h>
+#include <UI/orbitball.h>
+#include <box3.h>
+#include <point3.h>
+// #include <IO/io_features.h>
 #include <connectivity.h>
 #include <cross_field_functions.h>
 #include <field_graph/refine_for_tracing.h>
 #include <math_utils.h>
 #include <mesh_features.h>
-//#include <mesh_refine.h>
+// #include <mesh_refine.h>
 #include <smooth_cross_field.h>
-//#include <subdivide.h>
+// #include <subdivide.h>
 #include <tangent_space_smooth.h>
 
 #include <field_graph/graph.h>
@@ -45,9 +45,12 @@
 #include <field_graph/path_functions.h>
 #include <field_graph/path_sampling.h>
 
-//tenso structures stuff
-#include "tenso_structures/minimal_surface_curvatureAligned.h"
+// tenso structures stuff
 #include "tenso_structures/PBD.h"
+#include "tenso_structures/minimal_surface_curvatureAligned.h"
+
+#include <mesh_subdivide.h>
+#include <triangular_remesh.h>
 
 GLFWwindow *window;
 std::string PathMesh;
@@ -67,7 +70,6 @@ bool showCross = true;
 bool showSing = true;
 bool has_remeshed = false;
 bool loaded_features = false;
-
 
 // bool showCorners = false;
 bool showBoundaries = false;
@@ -130,6 +132,9 @@ Geo::PatchManaging<ScalarType> PatchM(VertPos, Connectivity, VertCurv, TGraph,
 
 Geo::PatchDecomposer<ScalarType> PDeco(PatchM, PathSampl, VertCurv, FaceCurv);
 
+// remeshing for Multi Res
+Geo::TriRemParam<ScalarType> RemP;
+
 void InitFieldByCurvature() {
   SParam.FixedCross.clear();
   ComputeCurvatureField<ScalarType>(VertPos, Connectivity, FaceNormals,
@@ -152,6 +157,7 @@ void SaveMesh() {
     exit(0);
   }
 }
+
 
 Eigen::MatrixXd _subV;
 Eigen::MatrixXi _subF;
@@ -279,13 +285,16 @@ void InitPatches() {
   // then check all patches and saved the unsolved ones
   PatchM.CheckConsistentData();
   PDeco.UpdateAllUnsolvedPatches();
-
 }
-
 
 void UpdatePathFromDecomposer() {
   PatchM.GetAllSideGlobalEdges(Boundary);
   PatchM.GetAllCorners(BoundaryVerts);
+
+  std::vector<Geo::Point3<ScalarType>> VertPosTest;
+  std::vector<std::vector<int>> FacesTest;
+  PatchM.ComposeMeshFromPatches(VertPosTest,FacesTest);
+  EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest,_subF, _subV);
   // todo! Here we need the file with the submeshes for each patch !
   MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
 }
@@ -294,16 +303,16 @@ void BatchDecompose() {
 
   std::cout << "*** INIT GRAPHS *** " << std::endl;
   InitGraph();
-  
+
   InitPatches();
-  
+
   bool remove_batch = true;
   PDeco.add_only_where_needed = true;
   PDeco.stop_when_solved = true;
   PDeco.dynamic_smooth = true;
 
   PDeco.BatchDecompose(remove_batch);
-  
+
   PatchM.WriteStats();
   PDeco.WriteStats();
 
@@ -318,9 +327,9 @@ void BatchDecompose() {
 //   assert(!PathMesh.empty());
 //   std::string PathFeatures = RemoveExtension(PathMesh);
 //   PathFeatures += std::string("_remesh.features");
-//   std::cout << "Saving Features on file " << PathFeatures.c_str() << std::endl;
-//   bool Saved = WriteFeatures(PathFeatures, Features);
-//   if (!Saved) {
+//   std::cout << "Saving Features on file " << PathFeatures.c_str() <<
+//   std::endl; bool Saved = WriteFeatures(PathFeatures, Features); if (!Saved)
+//   {
 //     std::cout << "ERROR SAVING FIELD FILE " << std::endl;
 //     exit(0);
 //   }
@@ -378,6 +387,10 @@ void BatchProcessCurv() {
   if (processForTracing) {
     RefineForTracingConnectivity();
   }
+
+  SetVertCrossFromFace(VertPos, Connectivity, VertNormals, FaceCurv,
+    VertCurv);
+  InitCrossFieldQualityAsAnisotropy<ScalarType>(VertCurv);
 }
 
 bool LoadMesh(const std::string &path) {
@@ -584,18 +597,42 @@ void SetRenderBar() {
 }
 void OptimizeTenso() {}
 
+float TargetRatio = 5.0f;
+
 void SetToolBar() {
   ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
 
   ImGui::Separator();
-  ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
 
-  if (ImGui::Button("BATCH FIELD")) {
-    BatchProcessCurv();
-    PatchM.SetSingularities(SingIndex, SingValue);
+  if (ImGui::CollapsingHeader("MultiRes")) {
+    ImGui::InputFloat("target res (wrt average edge)", &TargetRatio);
+    TargetRatio = std::max(TargetRatio, 2.0f);
+    TargetRatio = std::min(TargetRatio, 20.f);
+    if (ImGui::Button("Compute MultiRes")) {
+      ScalarType AVGL = AvgEdgeLen(VertPos, Connectivity);
+      RemP.TargetL = AVGL * TargetRatio;
+      ScalarType Err = MeshBox.Diag() * 0.01;
+      RemP.max_error = Err;
+      RemP.writeMSG = true;
+      Geo::TriRemesh<ScalarType>(VertPos, Connectivity,RemP); 
+      // RemoveUnfererencedVert<ScalarType>(VertPos, Connectivity);
+      // ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+
+      // RemoveDegenerateConnectivityTriangles<ScalarType>(VertPos, Connectivity,FaceNormals);
+      Geo::getFFAdjacency(Connectivity, NextF, NextE);
+      ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+
+    }
   }
-
   if (ImGui::CollapsingHeader("Field")) {
+
+    ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
+
+    if (ImGui::Button("BATCH FIELD")) {
+      BatchProcessCurv();
+      PatchM.SetSingularities(SingIndex, SingValue);
+    }
+
     if (!has_load_features) {
       int valueA0 =
           floor(0.5 + initial_feature_angle); // Variable to store slider value
@@ -666,8 +703,8 @@ void SetToolBar() {
       fixMode = 0;
     if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
       fixMode = 1;
-    if (ImGui::RadioButton("Fix All Border", fixMode == 2))
-      fixMode = 2;
+    // if (ImGui::RadioButton("Fix All Border", fixMode == 2))
+    //   fixMode = 2;
     std::vector<int> FixedV;
 
     if (fixMode == 1) {
@@ -680,8 +717,8 @@ void SetToolBar() {
                             BoundaryVerts.begin(), BoundaryVerts.end(),
                             std::back_inserter(FixedV));
     }
-    if (fixMode == 2)
-      Geo::getBorderVert(Connectivity, FixedV);
+    // if (fixMode == 2)
+    //   Geo::getBorderVert(Connectivity, FixedV);
 
     float val_f = MinAlign.MinSolutionGap;
     ImGui::SliderFloat("Solution GAP", &val_f, 0, 0.5, "%1.2f",
@@ -762,26 +799,22 @@ void SetToolBar() {
         MatrixXi F;
         std::set<int> cornerSet, boundarySet, anchorVert;
         std::map<int, int> boundToFullIdx, fullToBoundIdx;
-        MatrixXd subV, nonTensileV;
-        MatrixXi subF, nonTensileF;
+        MatrixXd nonTensileV;
+        MatrixXi nonTensileF;
 
-        MinAlign.getDataForSimulation(V,F,
-//                                      cornerSet,
-                                      boundarySet,anchorVert,
-//                                      boundToFullIdx,fullToBoundIdx,
-                                      subV,subF,nonTensileV,
-                                      nonTensileF);
-        cout<<"finished get data for simulation"<<endl;
-        if(subV.rows() == 0) {
-          std::cout << "No data for simulation submesh! Will crash, sorry..." << std::endl;
+        MinAlign.getDataForSimulation(
+            V, F,boundarySet, anchorVert,
+            _subV, _subF, nonTensileV, nonTensileF);
+        cout << "finished get data for simulation" << endl;
+        if (_subV.rows() == 0) {
+          std::cout << "No data for simulation submesh! Will crash, sorry..."
+                    << std::endl;
           return;
         }
-        PBD testPBD(V, F, boundarySet,
-                    anchorVert, subV, 
-                    subF, nonTensileV,
+        PBD testPBD(V, F, boundarySet, anchorVert, _subV, _subF, nonTensileV,
                     nonTensileF);
-        cout<<"finished PBD init"<<endl;
-        testPBD.Solve(50,5);
+        cout << "finished PBD init" << endl;
+        testPBD.Solve(50, 5);
       }
     }
   }
