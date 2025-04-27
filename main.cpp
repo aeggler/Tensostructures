@@ -813,6 +813,7 @@ void SetToolBar() {
         MinAlign.getDataForSimulation(V, F, boundarySet, anchorVert, _subV,
                                       _subF, nonTensileV, nonTensileF);
         cout << "finished get data for simulation" << endl;
+
         if (_subV.rows() == 0) {
           std::cout << "No data for simulation submesh! Will crash, sorry..."
                     << std::endl;
@@ -820,8 +821,14 @@ void SetToolBar() {
         }
         PBD testPBD(V, F, boundarySet, anchorVert, _subV, _subF, nonTensileV,
                     nonTensileF);
-        cout << "finished PBD init" << endl;
-        testPBD.Solve(50, 5);
+
+//        testPBD.Solve(50, 5);
+          vector<MatrixXd> patches2DV; vector<MatrixXi> patches2DF;
+        MatrixXd updatedVin3D;
+        MatrixXd distortionColorMapPerFace;
+//        testPBD.get2DPatches(patchesV, patchesF);
+        bool passedCondition = testPBD.Solve(100, 50,  updatedVin3D, distortionColorMapPerFace,  patches2DV,  patches2DF, 0.04,0.30,5.);
+        cout<<"Did we satisfy the conditions? "<<passedCondition<<endl;
       }
     }
   }

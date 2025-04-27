@@ -102,7 +102,6 @@ private:
      this is imprecise but much faster and acc to paper works fine in practice*/
     void solveCollisionConstraint();
     void findGroundPoints(MatrixXd& groundPositions,MatrixXd& groundAngles,  MatrixXd& goalPositions);
-public:
     void get2DPatches(std::vector<MatrixXd>& patchVert, std::vector<MatrixXi>& patchFaces){
         int size = perPatch2DVert.size();
         patchVert.resize(size);
@@ -115,6 +114,9 @@ public:
             patchVert[i] = patch2DVertices[i];
         }
     }
+
+public:
+
     MatrixXd getNonTensileV(){return nonTensileV; }
     double analyzeDistortion(double maxAllowed_AverageStretch,
         double maxAllowed_Stretch,
@@ -127,7 +129,13 @@ public:
         V = VUpdate;
         outFile<<endl <<"******************"<< "External update vertices"<<"******************" << endl<<endl;
     };
-    void Solve(int num_ite = 50, int sub_step = 5);
+//    void Solve(int num_ite = 50, int sub_step = 5);
+    bool Solve(int num_ite , int sub_step, MatrixXd& updated3D, MatrixXd& color,
+               vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
+               double maxAllowed_AverageStretch ,
+               double maxAllowed_Stretch ,
+               double maxAllowed_DistanceFromPosition
+    );
     MatrixXd timeStep();
     void edgeLengthsUpdate(int globIteration);
     PBD(){}

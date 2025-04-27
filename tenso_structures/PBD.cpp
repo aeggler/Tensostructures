@@ -151,16 +151,7 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
        << maxRelDistortion * 100 << " % , occurs between verts "
        << maxDistortionIndex1 << " and " << maxDistortionIndex2 << endl
        << endl;
-  outFile << endl
-          << endl
-          << "In last simulation: Sum of distortions " << distortionSum
-          << ", relative distortion " << avg * 100 << "%" << endl;
-  outFile << "In last simulation: Max relative distortion "
-          << maxRelDistortion * 100 << " % , occurs between verts "
-          << maxDistortionIndex1 << " and " << maxDistortionIndex2 << endl
-          << endl;
-
-  VectorXd diff = V-V_initial.rowwise().norm();
+  VectorXd diff = (V-V_initial).rowwise().norm();
   double maxDiff = diff.maxCoeff();
   bool distanceThereshold = maxDiff<maxAllowed_DistanceFromPosition;
   bool averageStretch = avg<maxAllowed_AverageStretch;
@@ -627,24 +618,32 @@ void PBD::solveConstrainedVerticesOnBoundary() {
   }
 }
 
-void PBD::Solve(int num_ite, int sub_step) 
-{ cout<<"starting the solver"<<endl;
+bool PBD::Solve(int num_ite,
+                int sub_step,
+                MatrixXd&updated3D, MatrixXd& color,
+                vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
+                double maxAllowed_AverageStretch,
+                double maxAllowed_Stretch,
+                double maxAllowed_DistanceFromPosition
+                )
+{
   int global_iteration =0;
   for (size_t s = 0; s < num_ite; s++) {
       cout<<"iteration "<<s<<endl;
      global_iteration++;
     // every few iteration update the 2D map
     if ((global_iteration % sub_step) == 1){
-        cout<<"in edge length update"<<endl;
         edgeLengthsUpdate(global_iteration);
     }
-    cout<<"doing a time step next"<<endl;
     timeStep();
 
-    MatrixXd color;
-    cout<<"computing stress and visualizing"<<endl;
-    MatrixXd Vtemp = computeStressAndVisualize(global_iteration,color);
-    cout<<"fin interation "<<endl;
+    updated3D = computeStressAndVisualize(global_iteration,color);
 
   }
+  cout<<"before 2d patches"<<endl;
+  get2DPatches(patches2DV, patches2DF);
+  cout<<"after 2d patches"<<endl;
+  return analyzeDistortion(maxAllowed_AverageStretch,
+                      maxAllowed_Stretch,
+                      maxAllowed_DistanceFromPosition);
 }
