@@ -112,7 +112,7 @@ std::vector<int> BoundaryVerts;
 ScalarType initial_feature_angle = 45;
 ScalarType old_initial_feature_angle = 0;
 
-bool processForTracing = true;
+bool processForTracing = false;
 
 MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign(VertPos, Connectivity);
 
