@@ -80,8 +80,8 @@ ScalarType AvEdge = 0;
 
 // MESH DATA
 bool loadedMesh = false;
-std::vector<Geo::Point3<ScalarType>> VertPos;
-std::vector<std::vector<int>> Connectivity;
+std::vector<Geo::Point3<ScalarType>> VertPos, VertPos0;
+std::vector<std::vector<int>> Connectivity, Connectivity0;
 std::vector<Geo::Point3<ScalarType>> FaceNormals;
 std::vector<Geo::Point3<ScalarType>> VertNormals;
 std::vector<std::vector<int>> NextF, NextE;
@@ -157,7 +157,6 @@ void SaveMesh() {
     exit(0);
   }
 }
-
 
 Eigen::MatrixXd _subV;
 Eigen::MatrixXi _subF;
@@ -293,8 +292,9 @@ void UpdatePathFromDecomposer() {
 
   std::vector<Geo::Point3<ScalarType>> VertPosTest;
   std::vector<std::vector<int>> FacesTest;
-  PatchM.ComposeMeshFromPatches(VertPosTest,FacesTest);
-  EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest,_subF, _subV);
+  PatchM.ComposeMeshFromPatches(VertPosTest, FacesTest);
+  EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest, _subF,
+                                             _subV);
   // todo! Here we need the file with the submeshes for each patch !
   MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
 }
@@ -388,8 +388,7 @@ void BatchProcessCurv() {
     RefineForTracingConnectivity();
   }
 
-  SetVertCrossFromFace(VertPos, Connectivity, VertNormals, FaceCurv,
-    VertCurv);
+  SetVertCrossFromFace(VertPos, Connectivity, VertNormals, FaceCurv, VertCurv);
   InitCrossFieldQualityAsAnisotropy<ScalarType>(VertCurv);
 }
 
@@ -403,6 +402,8 @@ bool LoadMesh(const std::string &path) {
     ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
     Geo::getFFAdjacency(Connectivity, NextF, NextE);
     AvEdge = AvgEdgeLen(VertPos, Connectivity);
+    VertPos0 = VertPos;
+    Connectivity0 = Connectivity;
     // DesambiguateSamePosVertices(VertPos,Connectivity,0.0001);
     return true;
     // std::cout<<"FNorm 0 "<<FaceNormals.size()<<std::endl;
@@ -614,14 +615,21 @@ void SetToolBar() {
       ScalarType Err = MeshBox.Diag() * 0.01;
       RemP.max_error = Err;
       RemP.writeMSG = true;
-      Geo::TriRemesh<ScalarType>(VertPos, Connectivity,RemP); 
-      // RemoveUnfererencedVert<ScalarType>(VertPos, Connectivity);
-      // ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+      Geo::TriRemesh<ScalarType>(VertPos, Connectivity, RemP);
 
-      // RemoveDegenerateConnectivityTriangles<ScalarType>(VertPos, Connectivity,FaceNormals);
-      Geo::getFFAdjacency(Connectivity, NextF, NextE);
+      Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam SMParam;
+      SMParam.ReprojVert = &VertPos0;
+      SMParam.ReprojFaces = &Connectivity0;
+      SMParam.post_project = true;
+      SMParam.Steps = 10;
+      Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity,
+                                                  SMParam);
       ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
 
+      Geo::getFFAdjacency(Connectivity, NextF, NextE);
+      ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+      has_cross_field = false;
+      has_patch = false;
     }
   }
   if (ImGui::CollapsingHeader("Field")) {
@@ -802,9 +810,8 @@ void SetToolBar() {
         MatrixXd nonTensileV;
         MatrixXi nonTensileF;
 
-        MinAlign.getDataForSimulation(
-            V, F,boundarySet, anchorVert,
-            _subV, _subF, nonTensileV, nonTensileF);
+        MinAlign.getDataForSimulation(V, F, boundarySet, anchorVert, _subV,
+                                      _subF, nonTensileV, nonTensileF);
         cout << "finished get data for simulation" << endl;
         if (_subV.rows() == 0) {
           std::cout << "No data for simulation submesh! Will crash, sorry..."
@@ -906,80 +913,81 @@ void GLDrawMesh() {
   bool DrawSurface = true;
 
   // mesh.GLDrawBox();
+
+  // glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w,
+  //           mesh_color.z * mesh_color.w, mesh_color.w);
+
+  glPushAttrib(GL_ALL_ATTRIB_BITS);
+  glLineWidth(line_thick);
+
+  // DRAW THE BORDERS
+  int sizeBordInput = 5;
+  int sizeBoundariesInput = 15;
+  int sizeBoundariesVertsInput = 30;
+  int sizeBordDef = sizeBordInput;
+  int sizeBoundariesDef = sizeBoundariesInput;
+  int sizeFiexedVDef = sizeBoundariesVertsInput;
+
+  if (showSolved) {
+    sizeBordInput = 2;
+    sizeBoundariesInput = 5;
+    sizeBoundariesVertsInput = 8;
+  }
+
+  if (showSolved) {
+    GLDraw::glColor(solved_mesh_color);
+    // glColor4f(solved_mesh_color.x * solved_mesh_color.w,
+    //           solved_mesh_color.y * solved_mesh_color.w,
+    //           solved_mesh_color.z * solved_mesh_color.w,
+    //           solved_mesh_color.w);
+    GLDraw::DrawSurfaceMesh<ScalarType>(SolvedPos, Connectivity, FaceNormals,
+                                        VertNormals, DrawSurface, wire,
+                                        smoothshade, false);
+
+    // GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Features, sizeBordDef,
+    //                                 Geo::Point3<ScalarType>(0, 0, 1));
+
+    GLDraw::DrawVertices(SolvedPos, FixedTenso,
+                         Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
+
+    GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Boundary, sizeBordDef,
+                                    Geo::Point3<ScalarType>(0, 1, 0));
+
+    GLDraw::GLDrawBorders<ScalarType>(SolvedPos, Connectivity, NextF, 20);
+  }
+
+  // DRAW THE MESH
+  if (!showSolved)
+    GLDraw::glColor(mesh_color);
+  else
+    GLDraw::glColorAlpha<float>(mesh_color, 0.5f);
+
   if (showMesh) {
-    // glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w,
-    //           mesh_color.z * mesh_color.w, mesh_color.w);
-
-    glPushAttrib(GL_ALL_ATTRIB_BITS);
-    glLineWidth(line_thick);
-
-    // DRAW THE BORDERS
-    int sizeBordInput = 5;
-    int sizeBoundariesInput = 15;
-    int sizeBoundariesVertsInput = 30;
-    int sizeBordDef = sizeBordInput;
-    int sizeBoundariesDef = sizeBoundariesInput;
-    int sizeFiexedVDef = sizeBoundariesVertsInput;
-
-    if (showSolved) {
-      sizeBordInput = 2;
-      sizeBoundariesInput = 5;
-      sizeBoundariesVertsInput = 8;
-    }
-
-    if (showSolved) {
-      GLDraw::glColor(solved_mesh_color);
-      // glColor4f(solved_mesh_color.x * solved_mesh_color.w,
-      //           solved_mesh_color.y * solved_mesh_color.w,
-      //           solved_mesh_color.z * solved_mesh_color.w,
-      //           solved_mesh_color.w);
-      GLDraw::DrawSurfaceMesh<ScalarType>(SolvedPos, Connectivity, FaceNormals,
-                                          VertNormals, DrawSurface, wire,
-                                          smoothshade, false);
-
-      // GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Features, sizeBordDef,
-      //                                 Geo::Point3<ScalarType>(0, 0, 1));
-
-      GLDraw::DrawVertices(SolvedPos, FixedTenso,
-                           Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
-
-      GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Boundary, sizeBordDef,
-                                      Geo::Point3<ScalarType>(0, 1, 0));
-
-      GLDraw::GLDrawBorders<ScalarType>(SolvedPos, Connectivity, NextF, 20);
-    }
-
-    // DRAW THE MESH
-    if (!showSolved)
-      GLDraw::glColor(mesh_color);
-    else
-      GLDraw::glColorAlpha<float>(mesh_color, 0.5f);
-
     GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals,
                                         VertNormals, DrawSurface, wire,
                                         smoothshade, showSolved);
 
     GLDraw::GLDrawBorders<ScalarType>(VertPos, Connectivity, NextF, 20);
-
-    // // DRAW THE FEATURES
-    // GLDraw::GLDrawEdges<ScalarType>(VertPos, Features, sizeBoundariesInput,
-    //                                 Geo::Point3<ScalarType>(1, 0, 1));
-
-    // GLDraw::DrawVertices(VertPos, Corners, Geo::Point3<ScalarType>(1, 0, 0),
-    //                      sizeBoundariesVertsInput);
-
-    // DRAW PATCHES
-    if (showBoundaries) {
-      GLDraw::GLDrawEdges<ScalarType>(VertPos, Boundary, sizeBoundariesInput,
-                                      Geo::Point3<ScalarType>(0, 0, 1));
-
-      GLDraw::DrawVertices(VertPos, BoundaryVerts,
-                           Geo::Point3<ScalarType>(0, 1, 0),
-                           sizeBoundariesVertsInput);
-    }
-
-    glPopAttrib();
   }
+  // // DRAW THE FEATURES
+  // GLDraw::GLDrawEdges<ScalarType>(VertPos, Features, sizeBoundariesInput,
+  //                                 Geo::Point3<ScalarType>(1, 0, 1));
+
+  // GLDraw::DrawVertices(VertPos, Corners, Geo::Point3<ScalarType>(1, 0, 0),
+  //                      sizeBoundariesVertsInput);
+
+  // DRAW PATCHES
+  if (showBoundaries) {
+    GLDraw::GLDrawEdges<ScalarType>(VertPos, Boundary, sizeBoundariesInput,
+                                    Geo::Point3<ScalarType>(0, 0, 1));
+
+    GLDraw::DrawVertices(VertPos, BoundaryVerts,
+                         Geo::Point3<ScalarType>(0, 1, 0),
+                         sizeBoundariesVertsInput);
+  }
+
+  glPopAttrib();
+  //}
 
   if (has_cross_field) {
     ScalarType scaleVal = AvEdge * (ScalarType)0.5;
