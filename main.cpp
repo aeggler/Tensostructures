@@ -158,6 +158,13 @@ void SaveMesh() {
   }
 }
 
+void SavePatch() {
+  assert(!PathMesh.empty());
+  std::string PatchRemMesh = RemoveExtension(PathMesh);
+  PatchRemMesh += std::string("_remesh.patch");
+  PDeco.SavePatchesLayout(PatchRemMesh);
+}
+
 Eigen::MatrixXd _subV;
 Eigen::MatrixXi _subF;
 
@@ -822,30 +829,34 @@ void SetToolBar() {
         PBD testPBD(V, F, boundarySet, anchorVert, _subV, _subF, nonTensileV,
                     nonTensileF);
 
-//        testPBD.Solve(50, 5);
-          vector<MatrixXd> patches2DV; vector<MatrixXi> patches2DF;
+        //        testPBD.Solve(50, 5);
+        vector<MatrixXd> patches2DV;
+        vector<MatrixXi> patches2DF;
         MatrixXd updatedVin3D;
         MatrixXd distortionColorMapPerFace;
-//        testPBD.get2DPatches(patchesV, patchesF);
-        bool passedCondition = testPBD.Solve(100, 50,  updatedVin3D, distortionColorMapPerFace,  patches2DV,  patches2DF, 0.04,0.30,5.);
-        // updatedVin3D contains all the 3D information, if we turn it into SolvedPos, will it be displayed?
+        //        testPBD.get2DPatches(patchesV, patchesF);
+        bool passedCondition =
+            testPBD.Solve(100, 50, updatedVin3D, distortionColorMapPerFace,
+                          patches2DV, patches2DF, 0.04, 0.30, 5.);
+        // updatedVin3D contains all the 3D information, if we turn it into
+        // SolvedPos, will it be displayed?
         std::vector<std::vector<int>> SolvedFaces;
-        EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D,SolvedPos, SolvedFaces);
-//          Geo::convertEigenToGeo(;
-        cout<<"Did we satisfy the conditions? "<<passedCondition<<endl;
+        EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D, SolvedPos,
+                                                   SolvedFaces);
+        //          Geo::convertEigenToGeo(;
+        cout << "Did we satisfy the conditions? " << passedCondition << endl;
       }
     }
   }
   ImGui::Separator();
-  if (has_cross_field && loadedMesh) {
+  
+  if (ImGui::CollapsingHeader("Save")) {
     if (ImGui::Button("SAVE ALL")) {
-      // SaveMesh();
+      SaveMesh();
+      SavePatch();
       // SaveField();
       // SaveFeatures();
     }
-  }
-  if (ImGui::CollapsingHeader("Save")) {
-
     // if (ImGui::Button("Save Mesh")) {
     //   SaveMesh();
     // }
