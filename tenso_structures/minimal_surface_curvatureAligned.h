@@ -1184,9 +1184,9 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
 
   bool Solve(std::vector<int> &_Fixed,
              std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
-             std::vector<std::vector<int>> &_Faces) {
+             std::vector<std::vector<int>> &_Faces, double smoothingFactor) {
     _Faces = Faces;
-
+      cotanWeightFactor =smoothingFactor;
     cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary vertices"<<endl;
     // new one
     VertPosTarget = VertPos;
@@ -1322,7 +1322,7 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
                // better reconstruction result , not sure if needed !
     //        AnchorMaxDist = true; // never used! Could be added to set a max
     //        distance for the anchor points
-    cotanWeightFactor = 7; // defines how much smoothing in the first step!
+    cotanWeightFactor = 5;//0.01 * VertPos.size(); // 7; // defines how much smoothing in the first step!
     MinAnchor = 5;
     MaxAnchor = 23;
     WeightTolW = 1e10; // weight of error in weighted neighbor reconstruction

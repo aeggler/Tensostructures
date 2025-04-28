@@ -789,7 +789,8 @@ void SetToolBar() {
         std::vector<std::vector<int>> SolvedFaces;
         std::cout << "Fixing " << FixedV.size() << " Vertices" << std::endl;
         MinAlign.setFixedPoints(FixedV);
-        MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
+        double smoothingFactor = 5;
+        MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces, smoothingFactor);
         showSolved = true;
         has_tenso = true;
       }
