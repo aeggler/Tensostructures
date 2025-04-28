@@ -1231,11 +1231,11 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     bool solvedForces = false;
 
     std::cout << "*** RECAP ***" << std::endl;
-    ofstream outfile;
-    outfile.open(timestamp.str() + "_fixed.txt");
-    if (!outfile.is_open()) {
-      cout << "ERROR OPENING FILE TO PRINT FIXED VERTICES" << endl;
-    }
+//    ofstream outfile;
+//    outfile.open(timestamp.str() + "_fixed.txt");
+//    if (!outfile.is_open()) {
+//      cout << "ERROR OPENING FILE TO PRINT FIXED VERTICES" << endl;
+//    }
     fixedVert = VectorXi::Zero(VertPos.size());
     std::cout << "Fixed size " << _Fixed.size() << " and elem: ";
 
@@ -1243,8 +1243,8 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
       cout << _Fixed[i] << " ";
       fixedVert(_Fixed[i]) = 1;
     }
-    outfile << fixedVert << endl;
-    outfile.close();
+//    outfile << fixedVert << endl;
+//    outfile.close();
     cout << endl << endl;
 
     findMax();
