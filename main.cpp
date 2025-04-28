@@ -828,6 +828,10 @@ void SetToolBar() {
         MatrixXd distortionColorMapPerFace;
 //        testPBD.get2DPatches(patchesV, patchesF);
         bool passedCondition = testPBD.Solve(100, 50,  updatedVin3D, distortionColorMapPerFace,  patches2DV,  patches2DF, 0.04,0.30,5.);
+        // updatedVin3D contains all the 3D information, if we turn it into SolvedPos, will it be displayed?
+        std::vector<std::vector<int>> SolvedFaces;
+        EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D,SolvedPos, SolvedFaces);
+//          Geo::convertEigenToGeo(;
         cout<<"Did we satisfy the conditions? "<<passedCondition<<endl;
       }
     }
