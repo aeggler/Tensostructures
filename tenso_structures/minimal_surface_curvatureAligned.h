@@ -318,7 +318,7 @@ public:
   ScalarType MinSolutionGap;
   ScalarType TimeLimit;
   ScalarType SmoothVal = 5;
-
+  bool removeDistanceThereshold = true;
   enum SubSampleMode{
     SS_Interval,SS_Logaritmic,SS_Balanced
   };
@@ -1025,12 +1025,16 @@ private:
 
       // SET THE MAXIMUM DISTANCE CONDITION
       // THE MAX VALUE IS PARAMETRIC WRT BBDIAGONAL
-      ScalarType DistVal = pow(BBdiag * MaxD, 2);
-      ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
-      SetMaxDistanceCondition(model, DistVal);
-      SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
-      cout << "Setting max distance condition with dist val thereshold "
-           << DistVal << endl;
+
+      if(!removeDistanceThereshold){
+          ScalarType DistVal = pow(BBdiag * MaxD, 2);
+          ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
+          SetMaxDistanceCondition(model, DistVal);
+          SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
+          cout << "Setting max distance condition with dist val thereshold "
+               << DistVal << endl;
+      }
+
       // SET THE CONSTRAINTS THAT
       // THE MINIMAL ANCHOR
       if (MinAnchor > 0) {

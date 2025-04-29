@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <utility>
 #include <vector>
+#include <chrono>
 
 #ifdef __APPLE__
 #define GL_SILENCE_DEPRECATION
@@ -789,12 +790,22 @@ void SetToolBar() {
                        ImGuiSliderFlags_AlwaysClamp);
     MinAlign.SmoothVal = val_s;
 
-    if (has_patch) {
+      ImGui::Checkbox("Remove threshold constraints", &MinAlign.removeDistanceThereshold);
+
+
+      if (has_patch) {
       if (ImGui::Button("Tenso Position")) {
         std::vector<std::vector<int>> SolvedFaces;
         std::cout << "Fixing " << FixedV.size() << " Vertices" << std::endl;
         MinAlign.setFixedPoints(FixedV);
-        MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
+        // start timer
+          auto start = std::chrono::high_resolution_clock::now();
+          MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
+          auto end = std::chrono::high_resolution_clock::now();
+          std::chrono::duration<double, std::milli> duration = end - start;
+          std::cout << "Elapsed time: " << duration.count() << " ms\n";
+
+          // end timer
         showSolved = true;
         has_tenso = true;
       }
