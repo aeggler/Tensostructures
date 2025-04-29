@@ -784,13 +784,17 @@ void SetToolBar() {
       assert(0); // Catch unexpected values
       break;
     }
+    float val_s = MinAlign.SmoothVal;
+    ImGui::SliderFloat("Smoothing val", &val_s, 1, 10, "%f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    MinAlign.SmoothVal = val_s;
+
     if (has_patch) {
       if (ImGui::Button("Tenso Position")) {
         std::vector<std::vector<int>> SolvedFaces;
         std::cout << "Fixing " << FixedV.size() << " Vertices" << std::endl;
         MinAlign.setFixedPoints(FixedV);
-        double smoothingFactor = 5;
-        MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces, smoothingFactor);
+        MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
         showSolved = true;
         has_tenso = true;
       }

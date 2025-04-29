@@ -317,6 +317,7 @@ template <class ScalarType> class MinimalSurfaceSolverCurvAligned {
 public:
   ScalarType MinSolutionGap;
   ScalarType TimeLimit;
+  ScalarType SmoothVal = 5;
 
   enum SubSampleMode{
     SS_Interval,SS_Logaritmic,SS_Balanced
@@ -713,9 +714,7 @@ private:
   void SetMaxDistanceCondition(GRBModel &model, ScalarType DistVal) {
     // set max distance condition
     for (int i = 0; i < VertPos.size(); i++) {
-      if (secondIterationOpt && fixedVert(i) == 1) {
-        continue;
-      } else if (boundarySet.find(i) != boundarySet.end()) {
+      if ((secondIterationOpt && fixedVert(i) == 1) ||boundarySet.find(i) != boundarySet.end()) {
         continue;
       }
       GRBQuadExpr QExpr = 0.0;
@@ -1184,9 +1183,9 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
 
   bool Solve(std::vector<int> &_Fixed,
              std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
-             std::vector<std::vector<int>> &_Faces, double smoothingFactor) {
+             std::vector<std::vector<int>> &_Faces) {
     _Faces = Faces;
-      cotanWeightFactor =smoothingFactor;
+    cotanWeightFactor = static_cast<double>(SmoothVal) ;
     cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary vertices"<<endl;
     // new one
     VertPosTarget = VertPos;
@@ -1309,7 +1308,7 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
   {
     SubSamplRatio=2;
     SMode=SS_Logaritmic;
-    secondIterationOpt = false;
+    secondIterationOpt = false;// always, we start with the first iteration
     VertPosTarget = VertPos;
     // readInputAndPrep();
     FixAnchor = false;
@@ -1322,7 +1321,7 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
                // better reconstruction result , not sure if needed !
     //        AnchorMaxDist = true; // never used! Could be added to set a max
     //        distance for the anchor points
-    cotanWeightFactor = 5;//0.01 * VertPos.size(); // 7; // defines how much smoothing in the first step!
+    cotanWeightFactor = 5;//default, set in solve function
     MinAnchor = 5;
     MaxAnchor = 23;
     WeightTolW = 1e10; // weight of error in weighted neighbor reconstruction
