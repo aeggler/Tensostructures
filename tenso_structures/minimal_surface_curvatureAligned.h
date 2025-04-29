@@ -1129,6 +1129,75 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     _totalDErrorInObjFunction = totalDErrorInObjFunction;
   }
 
+  bool SolvePositionsOnly(std::vector<int> &_Fixed,// input!!!
+                          std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
+                          std::vector<std::vector<int>> &_Faces)
+  {
+      // main difference to first step
+      secondIterationOpt = true;
+      _Fixed = Fixed;
+      fixedVert = VectorXi::Zero(VertPos.size());
+      for (int i = 0; i < _Fixed.size(); i++) {
+          fixedVert(_Fixed[i]) = 1;
+      }
+
+      _Faces = Faces;
+      cotanWeightFactor = static_cast<double>(SmoothVal) ;
+      cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary vertices"<<endl;
+      // new one
+      VertPosTarget = VertPos;
+      Geo::Box3<ScalarType> BBox;
+      BBox.Init(VertPos);
+      BBdiag = BBox.Diag();
+      InitLaplacianConstraint();
+
+      InitEdgeIdx();
+
+      // igl::writeOBJ("subV.obj", subV, subF);
+      SolvedPos = VertPos;
+
+      bool solvedAnchor = OptimalAnchorStep();
+      if (!solvedAnchor)
+          return false;
+      cout << "passed anchor step" << endl << endl << endl;
+      cout << "************" << endl;
+
+      MatrixXd VertV;
+      MatrixXi FacesV;
+      // Geo::convertGeoToEigen(SolvedPos, Faces, VertV, FacesV);
+      EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, FacesV, VertV);
+
+      std::ostringstream timestamp;
+      createTimestamp(timestamp);
+
+      // Generate filename
+      std::string filename = "SolvedPosCurvAligned_" + timestamp.str() + ".obj";
+      cout << endl
+           << endl
+           << "************* writing file ************" << endl
+           << timestamp.str() << endl
+           << "**************************" << endl
+           << endl;
+      // igl::writeOBJ(filename, VertV, FacesV);
+
+
+      _SolvedPos = SolvedPos;
+
+      bool solvedOpt = false;
+      bool solvedForces = false;
+
+      findMax();
+
+      cout << "end testing position before second " << endl;
+      std::cout << "** MaxDist:" << MaxDist << " limit " << pow(BBdiag * MaxD, 2)
+                << " from " << MaxD << std::endl;
+      std::cout << "** MaxDistBoundary:" << maxDistBound << " limit "
+                << pow(BBdiag * MaxDBoundary, 2) << " from " << MaxDBoundary
+                << std::endl;
+
+
+      return true; //(solvedInit && solvedOpt && solvedForces);
+  }
   bool Solve(std::vector<int> &_Fixed,
              std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
              std::vector<std::vector<int>> &_Faces) {
@@ -1178,11 +1247,7 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     bool solvedForces = false;
 
     std::cout << "*** RECAP ***" << std::endl;
-//    ofstream outfile;
-//    outfile.open(timestamp.str() + "_fixed.txt");
-//    if (!outfile.is_open()) {
-//      cout << "ERROR OPENING FILE TO PRINT FIXED VERTICES" << endl;
-//    }
+
     fixedVert = VectorXi::Zero(VertPos.size());
     std::cout << "Fixed size " << _Fixed.size() << " and elem: ";
 
@@ -1190,8 +1255,6 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
       cout << _Fixed[i] << " ";
       fixedVert(_Fixed[i]) = 1;
     }
-//    outfile << fixedVert << endl;
-//    outfile.close();
     cout << endl << endl;
 
     findMax();
