@@ -335,7 +335,7 @@ private:
   std::vector<Geo::Point3<ScalarType>> SolvedPos;
   std::vector<int> Fixed;
   std::vector<int>  manualFixed;
-
+  std::vector<std::vector<Index> > boundaryL;
   MatrixXi subF;
   MatrixXd subV;
   bool FixAnchor;
@@ -378,77 +378,6 @@ private:
 
   std::vector<std::vector<std::pair<int, ScalarType>>> VertLaplW;
   std::map<std::pair<int, int>, int> EdgeIdx;
-
-  //     void readInputAndPrep(){
-  //         string location = "../data/Anna_Mesh/";
-  // //        string fileName = "botanic_2_remesh_layout";
-  //         string fileName = "botanic_layout";
-  //         string fileSubMesh = "botanic_submesh";
-  //         igl::readOBJ(location + fileSubMesh + ".obj", subV, subF);
-
-  //         // first the read input part
-  //         MatrixXd V; MatrixXi F;
-  //         Geo::convertGeoToEigen(VertPos, Faces, V, F);
-  // //        VertPosTarget= VertPos; // the target should be the overall 3d
-  // initial shape
-
-  //         // now the prep part
-  //         ifstream file(location+fileName+".patch");
-  //         if(!file){
-  //             cerr<<"Error: Could not read file "<<fileName<<endl;
-  //             exit(1);
-  //         }
-  //         cornerSet.clear();
-  //         boundarySet.clear();
-  //         boundaryEdgeList.clear();
-  //         string line;
-  //         int currentPatch = -1;
-  //         while (getline(file,line)){
-  //             stringstream ss(line);
-  //             string token;
-  //             ss >> token;
-
-  //             if (token[0] == '#') { // Header lines
-  //                 if (token[1] == 'p') {
-  //                     ss >> currentPatch; // Read patch number
-  //                 } else if (token[1] == 'c') {
-  //                     int cornerCount, corner;
-  //                     ss >> cornerCount;
-  //                     for (int i = 0; i < cornerCount; i++) {
-  //                         getline(file, line);
-  //                         stringstream cornerStream(line);
-  //                         cornerStream >> token >> corner; // Read corner
-  //                         value cornerSet.insert(corner);
-  //                     }
-  //                 } else if (token[1] == 'e') {
-  //                     int edgeCount, v1, v2;
-  //                     ss >> edgeCount;
-  //                     for (int i = 0; i < edgeCount; i++) {
-  //                         getline(file, line);
-  //                         stringstream edgeStream(line);
-  //                         edgeStream >> token >> v1 >> v2; // Read edge
-  //                         values boundarySet.insert(v2);
-  //                         boundarySet.insert(v1);
-  //                         boundaryEdgeList.push_back(std::pair<int,int>(v1,
-  //                         v2));
-  //                     }
-  //                 }
-  //             }
-  //         }
-
-  //         int count  = 0 ;
-  //         for(int i = 0 ; i<VertPos.size(); i++){
-  //            if(boundarySet.find(i)!=boundarySet.end()){
-  //                boundToFullIdx[count] = i;
-  //                fullToBoundIdx[i] = count;
-  //                count++;
-  //            }
-  //         }
-  //         cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<"
-  //         boundary vertices"<<endl; cout<<"A total of "<<VertPos.size()<<"
-  //         vertices"<<endl; boundaryData = constructOrderedBoundaries(
-  //         boundaryEdgeList);
-  //     }
 
   ScalarType SumWeight(const int &IndexV) {
     assert(IndexV >= 0);
@@ -601,17 +530,39 @@ private:
                             const std::set<int> &Fixed = std::set<int>()) {
     std::vector<Geo::Point3<ScalarType>> currPosition = SolvedPos;
 
+      MatrixXd tempV; MatrixXi tempF;
+      EigenInterface<ScalarType>::GetTriMeshData(VertPos, Faces, tempF, tempV);
+      igl::boundary_loop(tempF, boundaryL);
+
+
     x = std::vector<GRBVar>(NumVertexVariables());
     for (int i = 0; i < NumVertexVariables(); i++) {
       int IndexV, IndexC;
       VertexComponent(i, IndexV, IndexC);
       ScalarType CurrVal = currPosition[IndexV].V(IndexC);
+
+        // if we are in the second iteration and the vertex is a fixed one and it is also on the mesh boundary
+        // then fix it to the original position
+      bool found = false;
+      for(std::vector<Index>& innerVec : boundaryL){
+        if(std::find(innerVec.begin(), innerVec.end(), IndexV) != innerVec.end()){
+          found = true;
+          break;
+        }
+      }
+
+
+      if(secondIterationOpt && fixedVert(IndexV) == 1 && found && std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end() ){
+        CurrVal = VertPosTarget[IndexV].V(IndexC);
+        x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
+                            GRB_CONTINUOUS, "x_" + std::to_string(i));
+      }else
+// if we set some fixed points they also stay in position
       if(std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end()){
 
           x[i] = model.addVar(-GRB_INFINITY, GRB_INFINITY, CurrVal,
                                 GRB_CONTINUOUS, "x_" + std::to_string(i));
       }else{
-          cout<<"one of the manually fixed positions "<<i<<endl;
           x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
                                 GRB_CONTINUOUS, "x_" + std::to_string(i));
         }
@@ -815,14 +766,7 @@ private:
         diff(c) = x[IndexVar].get(GRB_DoubleAttr_X) - avgExpr;
         dVec(c) = d[IndexVar].get(GRB_DoubleAttr_X);
       }
-      // uncomment for debugging
-      //            if(b[fullToBoundIdx[IndexV]].get(GRB_DoubleAttr_X) == 0){
-      //                cout<<i<<" The error for vertex "<<diff.transpose() <<"
-      //                thus the total D is "<<dVec.squaredNorm()<<" or for com
-      //                "<<dVec.transpose()<<endl;
-      //            }else{
-      //                cout<<"The vertex "<<IndexV<<" is fixed"<<endl;
-      //            }
+
     }
 
     anchorError = anchorW;
@@ -1314,7 +1258,7 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     SMode=SS_Logaritmic;
     secondIterationOpt = false;// always, we start with the first iteration
     VertPosTarget = VertPos;
-    // readInputAndPrep();
+
     FixAnchor = false;
     UseCotangent = true;
     secondIterationOptPerform = true;
