@@ -551,8 +551,8 @@ private:
         }
       }
 
-
-      if(secondIterationOpt && fixedVert(IndexV) == 1 && found && std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end() ){
+// and if we are in the fixe to bound case !!
+      if(secondIterationOpt && fixedVert(IndexV) == 1 && found && std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end() && manualFixed.size()!=0){
         CurrVal = VertPosTarget[IndexV].V(IndexC);
         x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
                             GRB_CONTINUOUS, "x_" + std::to_string(i));
