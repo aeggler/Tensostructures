@@ -977,8 +977,13 @@ private:
                 SetMaxDistanceCondition(model, DistVal);
                 SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
                 cout << "Setting max distance condition with dist val thereshold "
-                     << DistVal << endl;
+                     << DistValBoundary << endl;
             }
+            ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
+//            SetMaxDistanceCondition(model, DistVal);
+            SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
+            cout << "Setting max distance condition with dist val thereshold "
+                 << DistValBoundary << endl;
 
             // SET THE CONSTRAINTS THAT
             // THE MINIMAL ANCHOR
@@ -1042,10 +1047,11 @@ private:
     }
 
     void updateParameters(int MinAnchor_, int MaxAnchor_, double DistW_, double UseAnchorW_) {
-        MinAnchor_= MinAnchor ;
-        MaxAnchor_ =MaxAnchor ;
-        DistW_= DistW ; // 0.051;//0.01;// 0.1; //0.01;///15.50; // weight of distance
-        UseAnchorW_ =UseAnchorW ; // w
+        MinAnchor= MinAnchor_ ;
+        MaxAnchor =MaxAnchor_ ;
+        DistW= DistW_ ; // 0.051;//0.01;// 0.1; //0.01;///15.50; // weight of distance
+        UseAnchorW =UseAnchorW_ ;
+
     }
 
 public:
@@ -1431,7 +1437,7 @@ public:
         // todo
         MaxD = 4.055; // 0.1;//0.04;//0.055;// 0.02;// 0.025;0.055 // 0.02;//
         // manages tradeoff approx accuracy vs number of fixed points
-        MaxDBoundary = 4.0;
+        MaxDBoundary = .0410;
 
         MinSolutionGap = 0.1; // ? some gurobi internal parameter
         TimeLimit = 500; // how much time we allow, rather small for now for faster

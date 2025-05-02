@@ -152,7 +152,8 @@ int TimeLimit = 100;
 int SubSampleM = 1;
 int SubSampleRatio = 1;
 float SmoothVal = 5;
-
+int MinAnchor = 5; int MaxAnchor = 30; // int MinAnchor, MaxAnchor;
+float DistW = 100; float UseAnchorW = 10; // double DistW, UseAnchorW
 void InitFieldByCurvature() {
   SParam.FixedCross.clear();
   ComputeCurvatureField<ScalarType>(VertPos, Connectivity, FaceNormals,
@@ -703,11 +704,8 @@ void SolveTenso(bool do_remesh) {
     MinAlign.setFixedPoints(FixedV);
     std::vector<std::vector<int>> SolvedFaces;
 
-    int MinAnchor_ = 5;
-    int MaxAnchor_ = 30;
-    double DistW_= 100;
-    double UseAnchorW_ = 10 ;
-    MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces, MinAnchor_, MaxAnchor_, DistW_, UseAnchorW_);
+
+    MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces, MinAnchor, MaxAnchor, static_cast<double>(DistW), static_cast<double>(UseAnchorW));
     has_cross_field = false;
 
     // RESTORE HI RES
@@ -745,11 +743,8 @@ void SolveTenso(bool do_remesh) {
         MinAlign_2.setFixedPoints(FixedV);
 
         std::vector<std::vector<int>> SolvedFaces;
-        int MinAnchor_ = 5;
-        int MaxAnchor_ = 30;
-        double DistW_= 100;
-        double UseAnchorW_ = 10 ;
-        MinAlign_2.SolvePositionsOnly(FixedTenso, SolvedPos, SolvedFaces, MinAnchor_, MaxAnchor_, DistW_, UseAnchorW_);
+
+        MinAlign_2.SolvePositionsOnly(FixedTenso, SolvedPos, SolvedFaces, MinAnchor, MaxAnchor, static_cast<double>(DistW), static_cast<double>(UseAnchorW));
     }
 }
 bool MakeDevelopable() {
@@ -956,7 +951,13 @@ bool MakeDevelopable() {
 //      }
         if (has_patch) {
 
-            ImGui::SliderFloat("Smoothing val", &SmoothVal, 1, 100, "%f",
+            ImGui::SliderFloat("Smoothing val", &SmoothVal, 1, 25, "%f",
+                               ImGuiSliderFlags_AlwaysClamp);
+//            int MinAnchor_,int MaxAnchor_ ,double DistW_,double UseAnchorW_
+            ImGui::SliderInt("Min Anchor", &MinAnchor, 0, 10, "%d", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderInt("Max Anchor", &MaxAnchor, 20, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Use Anchor weight", &UseAnchorW, 0.1, 100, "%f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Distortion weight", &DistW, 0.1, 200, "%f",
                                ImGuiSliderFlags_AlwaysClamp);
             // MinAlign.SmoothVal = val_s;
 
@@ -999,25 +1000,15 @@ bool MakeDevelopable() {
         if (ImGui::Button("start computation of ropes  ")) {
             if (has_tenso) {
                 cout << "starting the computation to create ropes " << endl;
-                // we take the developable solved mesh
+                // later take the developable solved mesh
                 MatrixXd ropesV;
                 MatrixXi ropesF;
-//                std::set<int> cornerSet, boundarySet, anchorVert;
-//                std::map<int, int> boundToFullIdx, fullToBoundIdx;
-//                MatrixXd nonTensileV;
-//                MatrixXi nonTensileF;
-//// todo this causes problems because ropesV is not the full mesh, it is downsampled !
-
-//                MinAlign.getDataForSimulation(ropesV, ropesF, boundarySet, anchorVert, _subV,
-//                                              _subF, nonTensileV, nonTensileF);
                 EigenInterface<ScalarType>::GetTriMeshData( SolvedPos,Connectivity, ropesF, ropesV);
                 cout<<"got all the data for ropes computation "<<ropesV.rows()<<" vertices and "<<ropesF.rows()<<" faces "<<endl;
-                // TODO ACTUALLY THIS SHOUDL BE THE VERTICES OF THE DEVELOPABLE MESH!!
-//                igl::readOBJ("../test_data/six_s0_remesh_remesh_Test_solved.obj", ropesV, ropesF);
 
                 // Vertices of interest
                 // these seem to be wrong indices, they are from the downsampled mesh!! todo!
-                std::vector<int> vertices_of_interest;// = MinAlign.getAnchorVec();
+                std::vector<int> vertices_of_interest= FixedTenso; // = MinAlign.getAnchorVec();
 
                 cout << "read the object done " <<ropesV.rows()<<" vertices and "<<ropesF.rows()<<" faces and vert of interest "<<vertices_of_interest.size()<< endl;
                 // Create optimizer
