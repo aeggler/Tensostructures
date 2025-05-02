@@ -31,36 +31,39 @@ public:
             max_boundary_points_(max_boundary_points),
             max_connections_per_vertex_(max_connections_per_vertex),
             connection_penalty_(connection_penalty) {
-        cout<<"starting the init "<<F_.rows()<<endl;
+        std::cout<<"starting the init "<<F_.rows()<<std::endl;
         // Extract the boundary loop
         std::vector<std::vector<int>> boundary;
         igl::boundary_loop(F_, boundary);
 
         // Convert boundary to a sequence of 3D points
-        vector<int> alsoOnBound;
+        std::vector<int> alsoOnBound;
         boundary_points_.clear();
+        std::cout<<"before clearing the boundary points "<<boundary.size()<<std::endl;
+        std::cout<<vertices_of_interest_.size()<<std::endl;
         for (int i = 0; i < boundary.size(); i++) {
             for(int j = 0; j < boundary[i].size(); j++) {
+                std::cout<<"boundary "<<i<<" "<<j<<" "<<boundary[i][j]<<" and the size is "<<V_.rows()<<std::endl;
                 boundary_points_.push_back(V_.row(boundary[i][j]));
                 if (std::find(vertices_of_interest_.begin(), vertices_of_interest_.end(), boundary[i][j]) != vertices_of_interest_.end()) {
                     // boundary[i][j] is in vertices_of_interest_
                     alsoOnBound.push_back(boundary[i][j]);
-                    cout<<"removing the vertex "<<boundary[i][j]<<" from the list of vertices of interest"<<endl;
+                    std::cout<<"removing the vertex "<<boundary[i][j]<<" from the list of vertices of interest"<<std::endl;
                 }
             }
 
         }
 
 
-        cout<<"Boundary points: "<<boundary_points_.size()<<endl;
+        std::cout<<"Boundary points: "<<boundary_points_.size()<<std::endl;
 
-        vector<int> vertices_of_interest_copy;
+        std::vector<int> vertices_of_interest_copy;
         for(int i = 0; i< vertices_of_interest_.size(); i++){
             if(std::find(alsoOnBound.begin(), alsoOnBound.end(), vertices_of_interest_[i]) == alsoOnBound.end()){// not on boundary, so push back
                 vertices_of_interest_copy.push_back(vertices_of_interest_[i]);
             }
         }
-        cout<<"before vertices of interest was "<<vertices_of_interest_.size()<<" now it is "<<vertices_of_interest_copy.size()<<endl;
+        std::cout<<"before vertices of interest was "<<vertices_of_interest_.size()<<" now it is "<<vertices_of_interest_copy.size()<<std::endl;
         vertices_of_interest_.clear();
         vertices_of_interest_ = vertices_of_interest_copy;
 
@@ -76,7 +79,10 @@ public:
         return boundary_pos;
     }
 
-    bool solve() {
+    bool solve(double normLenFactor, double maxHeight ) {
+        // todo add how much we add a force, to get closer to equilibrium
+        // test sum of forces instead of dot product
+
         try {
             // Create Gurobi environment and model
             GRBEnv env = GRBEnv();
@@ -134,7 +140,7 @@ public:
                 double lowerBound = V_(vertices_of_interest_[i], 2);
                 for (int j = 0; j < max_boundary_points_; j++) {
                     // Height variable for this connection
-                    h_vars[i].push_back(model.addVar(lowerBound, 50.0, 0.0, GRB_CONTINUOUS,
+                    h_vars[i].push_back(model.addVar(lowerBound, maxHeight, 0.0, GRB_CONTINUOUS,
                                                      "h_" + std::to_string(i) + "_" + std::to_string(j)));
 
                     // Binary variable indicating if this connection is used
@@ -195,13 +201,31 @@ public:
 
                 GRBVar inv_used_count = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
                 model.addGenConstrPow(inv_used_count, used_count_var, -1.0, "inv_count");
-
+                // compute the vector as average of the directions - start position
                 GRBQuadExpr b1_used = b1_lin* inv_used_count -vCurr(0);
                 GRBQuadExpr b2_used = b2_lin* inv_used_count -vCurr(1);
                 GRBQuadExpr b3_used = b3_lin* inv_used_count -vCurr(2);
 
-                    // the not normalized dot product
-                     GRBQuadExpr alignment = b1_used *vertex_normal(0) + b2_used*vertex_normal(1) + b3_used*vertex_normal(2);
+                // linearize the vector
+                GRBVar b1_used_lin = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
+                model.addQConstr(b1_used_lin == b1_used , "b1_used_lin" + std::to_string(i));
+                GRBVar b2_used_lin = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
+                model.addQConstr(b2_used_lin == b2_used , "b2_used_lin" + std::to_string(i));
+                GRBVar b3_used_lin = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
+                model.addQConstr(b3_used_lin == b3_used , "b3_used_lin" + std::to_string(i));
+
+                // compute the norm
+                GRBQuadExpr norm = b1_used_lin *b1_used_lin + b2_used_lin*b2_used_lin + b3_used_lin*b3_used_lin;
+                GRBVar norm_var = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
+//                objective += norm_var * normLenFactor;
+                model.addQConstr(norm_var == norm, "norm_" + std::to_string(i));
+                GRBVar norm_inv = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
+                model.addGenConstrPow(norm_inv, norm_var, -0.5, "norm_inv_" + std::to_string(i));
+
+                    // the normalized dot product
+                     GRBQuadExpr alignment = b1_used_lin * norm_inv  *vertex_normal(0) +
+                             b2_used_lin * norm_inv *vertex_normal(1) +
+                             b3_used_lin * norm_inv *vertex_normal(2);
 
                     GRBVar alignment_abs = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
                     model.addQConstr(alignment_abs >= alignment, "abs_pos");
@@ -215,9 +239,10 @@ public:
             model.setObjective(objective, GRB_MINIMIZE);
 
             // Set optimization parameters
+
             model.set(GRB_IntParam_OutputFlag, 1);      // Show output
             model.set(GRB_IntParam_NonConvex, 2);       // Allow non-convex quadratic optimization
-            model.set(GRB_DoubleParam_MIPGap, 0.01);       // Set MIP gap tolerance
+            model.set(GRB_DoubleParam_MIPGap, 0.05);       // Set MIP gap tolerance
             model.set(GRB_IntParam_MIPFocus, 1);        // Focus on finding feasible solutions
             model.set(GRB_DoubleParam_TimeLimit, 300);  // Set time limit to 5 minutes
 
@@ -270,12 +295,12 @@ public:
         vector<double> maxLampPostHeight(boundary_params_.size(), 0);
 
      for (size_t i = 0; i < boundary_params_.size(); i++) {
-            std::cout << "  s_" << i << ": " << boundary_params_[i]<<boundary_points_[i] << std::endl;
+            std::cout << "  s_" << i << ": " << boundary_params_[i]<<" "<<boundary_points_[i].transpose() << std::endl;
      }
     int count = 0 ;
      std::cout << "\nConnections and heights:" << std::endl;
      for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
-         std::cout << i<<" Vertex " << vertices_of_interest_[i] << ":" << std::endl;
+         std::cout << "Vertex " << vertices_of_interest_[i] << ":" << std::endl;
          bool has_connections = false;
          double total_alignment = 0.0;
          int num_connections = 0;

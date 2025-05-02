@@ -50,8 +50,7 @@
 #include "tenso_structures/fast_linear_tenso.h"
 #include "tenso_structures/minimal_surface_curvatureAligned.h"
 #include "tenso_structures/remesh_patch.h"
-
-//#include "tenso_structures/BoundaryRopesOpt.h"
+#include "tenso_structures/BoundaryRopesOpt.h"
 
 #include <mesh_subdivide.h>
 #include <triangular_remesh.h>
@@ -161,9 +160,9 @@ void InitFieldByCurvature() {
 void SaveMesh() {
   assert(!PathMesh.empty());
   std::string PathRemMesh = RemoveExtension(PathMesh);
-  PathRemMesh += std::string("_remesh.obj");
+  PathRemMesh += std::string("_remesh_Test_solved.obj");
   std::cout << "Saving Field on file " << PathRemMesh.c_str() << std::endl;
-  bool Saved = WriteOBJ(PathRemMesh, VertPos, Connectivity);
+  bool Saved = WriteOBJ(PathRemMesh, SolvedPos, Connectivity);
   if (!Saved) {
     std::cout << "ERROR SAVING FIELD FILE " << std::endl;
     exit(0);
@@ -900,6 +899,7 @@ void SolveTenso(bool do_remesh) {
           std::map<int, int> boundToFullIdx, fullToBoundIdx;
           MatrixXd nonTensileV;
           MatrixXi nonTensileF;
+// todo this casues problems becuase ropesV is not the full mesh, it is downsampled !
 
           MinAlign.getDataForSimulation(V, F, boundarySet, anchorVert, _subV,
                                         _subF, nonTensileV, nonTensileF);
@@ -933,7 +933,60 @@ void SolveTenso(bool do_remesh) {
       }
     }
     ImGui::Separator();
+    if (ImGui::CollapsingHeader("Create Ropes")) {
+        if (ImGui::Button("start computation of ropes  ")) {
+            if (has_tenso) {
+                cout << "starting the computation to create ropes " << endl;
+                // we take the developable solved mesh
+                MatrixXd ropesV;
+                MatrixXi ropesF;
+//                std::set<int> cornerSet, boundarySet, anchorVert;
+//                std::map<int, int> boundToFullIdx, fullToBoundIdx;
+//                MatrixXd nonTensileV;
+//                MatrixXi nonTensileF;
+//// todo this causes problems because ropesV is not the full mesh, it is downsampled !
 
+//                MinAlign.getDataForSimulation(ropesV, ropesF, boundarySet, anchorVert, _subV,
+//                                              _subF, nonTensileV, nonTensileF);
+                EigenInterface<ScalarType>::GetTriMeshData( SolvedPos,Connectivity, ropesF, ropesV);
+                cout<<"got all the data for ropes computation "<<ropesV.rows()<<" vertices and "<<ropesF.rows()<<" faces "<<endl;
+                // TODO ACTUALLY THIS SHOUDL BE THE VERTICES OF THE DEVELOPABLE MESH!!
+//                igl::readOBJ("../test_data/six_s0_remesh_remesh_Test_solved.obj", ropesV, ropesF);
+
+                // Vertices of interest
+                // these seem to be wrong indices, they are from the downsampled mesh!! todo!
+                std::vector<int> vertices_of_interest = MinAlign.getAnchorVec();
+
+                cout << "read the object done " <<ropesV.rows()<<" vertices and "<<ropesF.rows()<<" faces and vert of interest "<<vertices_of_interest.size()<< endl;
+                // Create optimizer
+                BoundaryNormalOptimization optimizer(ropesV, ropesF, vertices_of_interest, 4, 3, .001);
+                cout << "created the optimizer" << endl;
+                // Solve the optimization problem
+                double weightRopeLength = 0.1; // Example value
+                double maxHeight = 20.5; // Example value
+                if (optimizer.solve(weightRopeLength, maxHeight)) {
+                    cout << "solved the optimization problem" << endl;
+                    // Print results
+                    optimizer.printResults(lampPostVert, lampPostEdge, ropeVert, ropeEdge);
+                    showRopes = true;
+                    showMesh = false;
+                    cout << "finished printing, now computing normals" << endl;
+                    EigenInterface<ScalarType>::GetTriMeshData(ropesF, ropesV, SolvedPos, Connectivity);
+                    ComputeNormals(SolvedPos, Connectivity, FaceNormalsSolved,
+                                   VertNormalsSolved);
+                    cout << "finished computing normals" << endl;
+//                std::vector<std::vector<int>> &Faces
+//                SolvedPos
+//                showSolved = true;
+                } else {
+                    std::cerr << "Optimization failed." << std::endl;
+                }
+            }else{
+                std::cout << "No tenso structure to create ropes from" << endl;
+            }
+        }
+    }
+    ImGui::Separator();
     if (ImGui::CollapsingHeader("Save")) {
       if (ImGui::Button("SAVE ALL")) {
         SaveMesh();
@@ -1041,6 +1094,7 @@ void SolveTenso(bool do_remesh) {
     }
 
     if (showSolved) {
+//        if(showRopes)cout<<"showing ropes but first solved "<<endl;
       GLDraw::glColor(solved_mesh_color);
       // glColor4f(solved_mesh_color.x * solved_mesh_color.w,
       //           solved_mesh_color.y * solved_mesh_color.w,
@@ -1092,6 +1146,15 @@ void SolveTenso(bool do_remesh) {
                            sizeBoundariesVertsInput);
     }
 
+      if(showRopes) {
+      GLDraw::GLDrawEdges<ScalarType>(ropeVert, ropeEdge, sizeBoundariesInput/4,
+                                      Geo::Point3<ScalarType>(0, 0, 1));
+      GLDraw::GLDrawEdges<ScalarType>(lampPostVert, lampPostEdge, sizeBoundariesInput,
+                                        Geo::Point3<ScalarType>(0, 0, 1));
+      GLDraw::DrawSurfaceMesh<ScalarType>(
+                  SolvedPos, Connectivity, FaceNormalsSolved, VertNormalsSolved,
+                  DrawSurface, wire, smoothshade, false);
+      }
     glPopAttrib();
     //}
 
@@ -1206,3 +1269,4 @@ int main(int argc, char *argv[]) {
         return 0;
 
 }
+
