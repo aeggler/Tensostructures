@@ -979,11 +979,14 @@ private:
                 cout << "Setting max distance condition with dist val thereshold "
                      << DistValBoundary << endl;
             }
-            ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
+            if(secondIterationOpt && !secondIterationOptPerform){
+                ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
 //            SetMaxDistanceCondition(model, DistVal);
-            SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
-            cout << "Setting max distance condition with dist val thereshold "
-                 << DistValBoundary << endl;
+                SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
+                cout << "Setting max distance condition with dist val thereshold "
+                     << DistValBoundary << endl;
+            }
+
 
             // SET THE CONSTRAINTS THAT
             // THE MINIMAL ANCHOR
@@ -1220,8 +1223,9 @@ public:
     bool SolvePositionsOnly(std::vector<int> &_Fixed, // input!!!
                             std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
                             std::vector<std::vector<int>> &_Faces,
-                            int MinAnchor_, int MaxAnchor_, double DistW_, double UseAnchorW_) {
+                            int MinAnchor_, int MaxAnchor_, double DistW_, double UseAnchorW_, double MaxDBoundary_) {
         updateParameters(MinAnchor_, MaxAnchor_, DistW_, UseAnchorW_);
+        MaxDBoundary = MaxDBoundary_;
         // main difference to first step
         secondIterationOpt = true;
         secondIterationOptPerform = false;

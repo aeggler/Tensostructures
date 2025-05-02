@@ -152,6 +152,7 @@ int TimeLimit = 100;
 int SubSampleM = 1;
 int SubSampleRatio = 1;
 float SmoothVal = 5;
+float MaxDBoundary = 0.04;
 int MinAnchor = 5; int MaxAnchor = 30; // int MinAnchor, MaxAnchor;
 float DistW = 100; float UseAnchorW = 10; // double DistW, UseAnchorW
 void InitFieldByCurvature() {
@@ -744,7 +745,11 @@ void SolveTenso(bool do_remesh) {
 
         std::vector<std::vector<int>> SolvedFaces;
 
-        MinAlign_2.SolvePositionsOnly(FixedTenso, SolvedPos, SolvedFaces, MinAnchor, MaxAnchor, static_cast<double>(DistW), static_cast<double>(UseAnchorW));
+        MinAlign_2.SolvePositionsOnly(FixedTenso, SolvedPos, SolvedFaces,
+                                      MinAnchor, MaxAnchor,
+                                      static_cast<double>(DistW),
+                                      static_cast<double>(UseAnchorW),
+                                      static_cast<double>(MaxDBoundary));
     }
 }
 bool MakeDevelopable() {
@@ -959,6 +964,7 @@ bool MakeDevelopable() {
             ImGui::SliderFloat("Use Anchor weight", &UseAnchorW, 0.1, 100, "%f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::SliderFloat("Distortion weight", &DistW, 0.1, 200, "%f",
                                ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Max Distortion", &MaxDBoundary, 0.001, 0.1, "%f", ImGuiSliderFlags_AlwaysClamp);
             // MinAlign.SmoothVal = val_s;
 
             ImGui::InputInt("target faces)", &TargeFaces);
