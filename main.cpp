@@ -653,7 +653,11 @@ void SolveTenso(bool do_remesh) {
     GetFixedVert(FixedV);
     MinAlign.setFixedPoints(FixedV);
     std::vector<std::vector<int>> SolvedFaces;
-    MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
+    int MinAnchor_ = 5;
+    int MaxAnchor_ = 30;
+    double DistW_= 100;
+    double UseAnchorW_ = 10 ;
+    MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces, MinAnchor_, MaxAnchor_, DistW_, UseAnchorW_ );
     has_cross_field=false;
 
     // RESTORE HI RES
@@ -687,9 +691,12 @@ void SolveTenso(bool do_remesh) {
       // std::vector<int> FixedV;
       // GetFixedVert(FixedV);
       // MinAlign_2.setFixedPoints(FixedV);
-
+        int MinAnchor_ = 5;
+        int MaxAnchor_ = 30;
+        double DistW_= 100;
+        double UseAnchorW_ = 10 ;
       std::vector<std::vector<int>> SolvedFaces;
-      MinAlign_2.SolvePositionsOnly(FixedTenso,SolvedPos,SolvedFaces);
+      MinAlign_2.SolvePositionsOnly(FixedTenso,SolvedPos,SolvedFaces, MinAnchor_, MaxAnchor_, DistW_, UseAnchorW_ );
 
       // std::vector<std::vector<int>> SolvedFaces;
       // MinAlign.Solve(FixedTenso,SolvedPos,SolvedFaces);
