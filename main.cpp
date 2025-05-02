@@ -13,7 +13,6 @@
 #include <stdio.h>
 #include <utility>
 #include <vector>
-#include <chrono>
 
 #ifdef __APPLE__
 #define GL_SILENCE_DEPRECATION
@@ -48,7 +47,9 @@
 
 // tenso structures stuff
 #include "tenso_structures/PBD.h"
+#include "tenso_structures/fast_linear_tenso.h"
 #include "tenso_structures/minimal_surface_curvatureAligned.h"
+#include "tenso_structures/remesh_patch.h"
 
 #include <mesh_subdivide.h>
 #include <triangular_remesh.h>
@@ -121,7 +122,8 @@ int fixMode = 0;
 
 std::vector<int> FixedTenso;
 std::vector<Geo::Point3<ScalarType>> SolvedPos;
-
+std::vector<Geo::Point3<ScalarType>> FaceNormalsSolved;
+std::vector<Geo::Point3<ScalarType>> VertNormalsSolved;
 // tracing graph
 Geo::TracingGraph<ScalarType> TGraph(Geo::GT_CrossField);
 
@@ -135,6 +137,9 @@ Geo::PatchDecomposer<ScalarType> PDeco(PatchM, PathSampl, VertCurv, FaceCurv);
 
 // remeshing for Multi Res
 Geo::TriRemParam<ScalarType> RemP;
+
+int TargeFaces = 500;
+bool do_remesh = true;
 
 void InitFieldByCurvature() {
   SParam.FixedCross.clear();
@@ -295,8 +300,6 @@ void InitPatches() {
 }
 
 void UpdatePathFromDecomposer() {
-  PatchM.GetAllSideGlobalEdges(Boundary);
-  PatchM.GetAllCorners(BoundaryVerts);
 
   std::vector<Geo::Point3<ScalarType>> VertPosTest;
   std::vector<std::vector<int>> FacesTest;
@@ -323,6 +326,9 @@ void BatchDecompose() {
 
   PatchM.WriteStats();
   PDeco.WriteStats();
+
+  PatchM.GetAllSideGlobalEdges(Boundary);
+  PatchM.GetAllCorners(BoundaryVerts);
 
   UpdatePathFromDecomposer();
   showBoundaries = true;
@@ -604,551 +610,608 @@ void SetRenderBar() {
   }
   ImGui::End();
 }
-void OptimizeTenso() {}
 
-float TargetRatio = 5.0f;
+void DoRemesh() {
+  RemeshPatch<ScalarType>::RemeshWithPatchDeco(VertPos, Connectivity, Boundary,
+                                               BoundaryVerts, TargeFaces);
 
-void SetToolBar() {
-  ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+  UpdatePathFromDecomposer();
 
-  ImGui::Separator();
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
 
-  if (ImGui::CollapsingHeader("MultiRes")) {
-    ImGui::InputFloat("target res (wrt average edge)", &TargetRatio);
-    TargetRatio = std::max(TargetRatio, 2.0f);
-    TargetRatio = std::min(TargetRatio, 20.f);
-    if (ImGui::Button("Compute MultiRes")) {
-      ScalarType AVGL = AvgEdgeLen(VertPos, Connectivity);
-      RemP.TargetL = AVGL * TargetRatio;
-      ScalarType Err = MeshBox.Diag() * 0.01;
-      RemP.max_error = Err;
-      RemP.writeMSG = true;
-      Geo::TriRemesh<ScalarType>(VertPos, Connectivity, RemP);
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
+}
 
-      Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam SMParam;
-      SMParam.ReprojVert = &VertPos0;
-      SMParam.ReprojFaces = &Connectivity0;
-      SMParam.post_project = true;
-      SMParam.Steps = 10;
-      Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity,
-                                                  SMParam);
+void GetFixedVert(std::vector<int> &FixedV) {
+  if (fixMode == 1) {
+    std::vector<int> BorderV;
+    Geo::getBorderVert(Connectivity, BorderV);
+    std::sort(BorderV.begin(), BorderV.end());
+    std::sort(BoundaryVerts.begin(), BoundaryVerts.end());
+
+    std::set_intersection(BorderV.begin(), BorderV.end(), BoundaryVerts.begin(),
+                          BoundaryVerts.end(), std::back_inserter(FixedV));
+  }
+}
+
+void SolveTenso(bool do_remesh) {
+    // DO REMESH
+    std::vector<Geo::Point3<ScalarType>> OldVertPos = VertPos;
+    std::vector<std::vector<int>> OldConnectivity = Connectivity;
+    std::vector<std::pair<int, int>> BoundaryOld = Boundary;
+    std::vector<int> BoundaryVertsOld = BoundaryVerts;
+    if (do_remesh) {
+      DoRemesh();
+    }
+    // SOLVE
+    std::vector<int> FixedV;
+    GetFixedVert(FixedV);
+    MinAlign.setFixedPoints(FixedV);
+    std::vector<std::vector<int>> SolvedFaces;
+    MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
+    has_cross_field=false;
+
+    // RESTORE HI RES
+    if (do_remesh) {
+      std::vector<int> FixedHigh;
+
+      RemeshPatch<ScalarType>::FindFixedCorrespondence(
+          VertPos, BoundaryVerts, Boundary, FixedTenso, OldVertPos,
+          BoundaryVertsOld, BoundaryOld, FixedHigh);
+      
+      // //retrieve solved fixed position
+      // std::vector<Geo::Point3<ScalarType>> FixedPos;
+      // for (size_t i=0;i<FixedTenso.size();i++)
+      //   FixedPos.push_back(SolvedPos[FixedTenso[i]]);
+
+      FixedTenso = FixedHigh;
+      VertPos = OldVertPos;
+      Connectivity = OldConnectivity;
+      Boundary = BoundaryOld;
+      BoundaryVerts = BoundaryVertsOld;
+
+      SolvedPos = VertPos;
+      SolvedFaces = Connectivity;
+
       ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
-
       Geo::getFFAdjacency(Connectivity, NextF, NextE);
-      ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
-      has_cross_field = false;
-      has_patch = false;
+      
+      
+      MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign_2(VertPos, Connectivity);
+      MinAlign_2.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
+      // std::vector<int> FixedV;
+      // GetFixedVert(FixedV);
+      // MinAlign_2.setFixedPoints(FixedV);
+
+      std::vector<std::vector<int>> SolvedFaces;
+      MinAlign_2.SolvePositionsOnly(FixedTenso,SolvedPos,SolvedFaces);
+
+      // std::vector<std::vector<int>> SolvedFaces;
+      // MinAlign.Solve(FixedTenso,SolvedPos,SolvedFaces);
     }
   }
-  if (ImGui::CollapsingHeader("Field")) {
 
-    ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
+  void SetToolBar() {
+    ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
 
-    if (ImGui::Button("BATCH FIELD")) {
-      BatchProcessCurv();
-      PatchM.SetSingularities(SingIndex, SingValue);
-    }
+    ImGui::Separator();
 
-    if (!has_load_features) {
-      int valueA0 =
-          floor(0.5 + initial_feature_angle); // Variable to store slider value
-      ImGui::SetNextItemWidth(100.0f);
-      ImGui::SliderInt("Inital features", &valueA0, 0, 180);
-      initial_feature_angle = valueA0;
-      if (old_initial_feature_angle != initial_feature_angle) {
-        UpdateFeatureCorners();
-        old_initial_feature_angle = initial_feature_angle;
-      }
-    }
+    if (ImGui::CollapsingHeader("Field")) {
 
-    if (ImGui::Button("Refine For Tracing")) {
-      RefineForTracing();
-    }
+      ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
 
-    if (has_cross_field)
-      if (ImGui::Button("Refine for Connectivity")) {
-        RefineForTracingConnectivity();
-      }
-
-    ImGui::SliderInt("Ring", &Nring, 2, 5, "%d", ImGuiSliderFlags_AlwaysClamp);
-    if (ImGui::Button("Init By Curvature")) {
-      if (loadedMesh)
-        InitFieldByCurvature();
-    }
-
-    if (ImGui::RadioButton("Line F", lineF)) {
-      lineF = true;
-      crossF = false;
-      SParam.NDir = 2;
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Cross F", crossF)) {
-      lineF = false;
-      crossF = true;
-      SParam.NDir = 4;
-    }
-
-    ImGui::Checkbox("Fix Border", &SParam.align_borders);
-
-    // Create a slider for the float value
-    ImGui::SliderFloat("Top Fix", &TopIntevalFix, 0.0f, 0.3f);
-    SParam.TopIntevalFix = (ScalarType)TopIntevalFix;
-
-    ImGui::SliderFloat("Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
-                       ImGuiSliderFlags_AlwaysClamp);
-    SParam.GlobalSmoothVal = GlobalSmoothVal;
-
-    if (has_cross_field && loadedMesh) {
-      if (ImGui::Button("Smooth Field")) {
-        if (loadedMesh)
-          SmoothGlobal();
+      if (ImGui::Button("BATCH FIELD")) {
+        BatchProcessCurv();
         PatchM.SetSingularities(SingIndex, SingValue);
       }
-    }
-  }
 
-  ImGui::Separator();
-  if (has_cross_field) {
-    if (ImGui::Button("Decomose")) {
-      BatchDecompose();
-    }
-  }
-  if (ImGui::CollapsingHeader("TensoStructure")) {
+      if (!has_load_features) {
+        int valueA0 = floor(
+            0.5 + initial_feature_angle); // Variable to store slider value
+        ImGui::SetNextItemWidth(100.0f);
+        ImGui::SliderInt("Inital features", &valueA0, 0, 180);
+        initial_feature_angle = valueA0;
+        if (old_initial_feature_angle != initial_feature_angle) {
+          UpdateFeatureCorners();
+          old_initial_feature_angle = initial_feature_angle;
+        }
+      }
 
-    if (ImGui::RadioButton("Fix None", fixMode == 0))
-      fixMode = 0;
-    if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
-      fixMode = 1;
-    // if (ImGui::RadioButton("Fix All Border", fixMode == 2))
-    //   fixMode = 2;
-    std::vector<int> FixedV;
+      if (ImGui::Button("Refine For Tracing")) {
+        RefineForTracing();
+      }
 
-    if (fixMode == 1) {
-      std::vector<int> BorderV;
-      Geo::getBorderVert(Connectivity, BorderV);
-      std::sort(BorderV.begin(), BorderV.end());
-      std::sort(BoundaryVerts.begin(), BoundaryVerts.end());
+      if (has_cross_field)
+        if (ImGui::Button("Refine for Connectivity")) {
+          RefineForTracingConnectivity();
+        }
 
-      std::set_intersection(BorderV.begin(), BorderV.end(),
-                            BoundaryVerts.begin(), BoundaryVerts.end(),
-                            std::back_inserter(FixedV));
-    }
-    // if (fixMode == 2)
-    //   Geo::getBorderVert(Connectivity, FixedV);
-
-    float val_f = MinAlign.MinSolutionGap;
-    ImGui::SliderFloat("Solution GAP", &val_f, 0, 0.5, "%1.2f",
+      ImGui::SliderInt("Ring", &Nring, 2, 5, "%d",
                        ImGuiSliderFlags_AlwaysClamp);
-    MinAlign.MinSolutionGap = val_f;
+      if (ImGui::Button("Init By Curvature")) {
+        if (loadedMesh)
+          InitFieldByCurvature();
+      }
 
-    int val_i = MinAlign.TimeLimit;
-    ImGui::SliderInt("Time Limit", &val_i, 100, 500, "%d",
-                     ImGuiSliderFlags_AlwaysClamp);
-    MinAlign.TimeLimit = val_i;
+      if (ImGui::RadioButton("Line F", lineF)) {
+        lineF = true;
+        crossF = false;
+        SParam.NDir = 2;
+      }
+      ImGui::SameLine();
+      if (ImGui::RadioButton("Cross F", crossF)) {
+        lineF = false;
+        crossF = true;
+        SParam.NDir = 4;
+      }
 
-    int SubSampleM = -1;
-    switch (MinAlign.SMode) {
-    case MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval:
-      SubSampleM = 0;
-      break;
-    case MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic:
-      SubSampleM = 1;
-      break;
-    case MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced:
-      SubSampleM = 2;
-      break;
-    default:
-      assert(0); // Catch unexpected values
-      break;
+      ImGui::Checkbox("Fix Border", &SParam.align_borders);
+
+      // Create a slider for the float value
+      ImGui::SliderFloat("Top Fix", &TopIntevalFix, 0.0f, 0.3f);
+      SParam.TopIntevalFix = (ScalarType)TopIntevalFix;
+
+      ImGui::SliderFloat("Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
+                         ImGuiSliderFlags_AlwaysClamp);
+      SParam.GlobalSmoothVal = GlobalSmoothVal;
+
+      if (has_cross_field && loadedMesh) {
+        if (ImGui::Button("Smooth Field")) {
+          if (loadedMesh)
+            SmoothGlobal();
+          PatchM.SetSingularities(SingIndex, SingValue);
+        }
+      }
     }
-    // ImGui::Checkbox("SubSample Mode", &SubSampleM);
-    static const char *itemsSSMode[] = {"Interval", "Logaritmic", "Balanced"};
 
-    ImGui::Combo("SubSample Mode", &SubSampleM, itemsSSMode,
-                 IM_ARRAYSIZE(itemsSSMode));
+    ImGui::Separator();
+    if (has_cross_field) {
+      if (ImGui::Button("Decomose")) {
+        BatchDecompose();
+      }
+    }
 
-    ImGui::InputInt("SubSample Ratio", &MinAlign.SubSamplRatio);
-    MinAlign.SubSamplRatio = std::max(MinAlign.SubSamplRatio, -1);
-    MinAlign.SubSamplRatio = std::min(MinAlign.SubSamplRatio, 4);
-    switch (SubSampleM) {
+    // if (ImGui::CollapsingHeader("Remesh")) {
+    //   ImGui::InputInt("target faces)", &TargeFaces);
+    //   TargeFaces = std::min(TargeFaces, 1000);
+    //   TargeFaces = std::max(TargeFaces, 100);
+    //   if (ImGui::Button("Do Remesh")) {
+    //     RemeshPatch<ScalarType>::RemeshWithPatchDeco(
+    //         VertPos, Connectivity, Boundary, BoundaryVerts, TargeFaces);
+
+    //     UpdatePathFromDecomposer();
+
+    //     ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+
+    //     Geo::getFFAdjacency(Connectivity, NextF, NextE);
+    //     // ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+    //     has_cross_field = false;
+    //     has_patch = true;
+    //   }
+    // }
+
+    if (ImGui::CollapsingHeader("TensoStructure")) {
+
+      if (ImGui::RadioButton("Fix None", fixMode == 0))
+        fixMode = 0;
+      if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
+        fixMode = 1;
+
+      // if (fixMode == 2)
+      //   Geo::getBorderVert(Connectivity, FixedV);
+
+      float val_f = MinAlign.MinSolutionGap;
+      ImGui::SliderFloat("Solution GAP", &val_f, 0, 0.5, "%1.2f",
+                         ImGuiSliderFlags_AlwaysClamp);
+      MinAlign.MinSolutionGap = val_f;
+
+      int val_i = MinAlign.TimeLimit;
+      ImGui::SliderInt("Time Limit", &val_i, 100, 500, "%d",
+                       ImGuiSliderFlags_AlwaysClamp);
+      MinAlign.TimeLimit = val_i;
+
+      int SubSampleM = -1;
+      switch (MinAlign.SMode) {
+      case MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval:
+        SubSampleM = 0;
+        break;
+      case MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic:
+        SubSampleM = 1;
+        break;
+      case MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced:
+        SubSampleM = 2;
+        break;
+      default:
+        assert(0); // Catch unexpected values
+        break;
+      }
+      // ImGui::Checkbox("SubSample Mode", &SubSampleM);
+      static const char *itemsSSMode[] = {"Interval", "Logaritmic", "Balanced"};
+
+      ImGui::Combo("SubSample Mode", &SubSampleM, itemsSSMode,
+                   IM_ARRAYSIZE(itemsSSMode));
+
+      ImGui::InputInt("SubSample Ratio", &MinAlign.SubSamplRatio);
+      MinAlign.SubSamplRatio = std::max(MinAlign.SubSamplRatio, -1);
+      MinAlign.SubSamplRatio = std::min(MinAlign.SubSamplRatio, 4);
+      switch (SubSampleM) {
+      case 0:
+        MinAlign.SMode =
+            MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval;
+        break;
+      case 1:
+        MinAlign.SMode =
+            MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic;
+        break;
+      case 2:
+        MinAlign.SMode =
+            MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced;
+        break;
+      default:
+        assert(0); // Catch unexpected values
+        break;
+      }
+      if (has_patch) {
+
+        float val_s = MinAlign.SmoothVal;
+        ImGui::SliderFloat("Smoothing val", &val_s, 1, 10, "%f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        MinAlign.SmoothVal = val_s;
+
+        ImGui::InputInt("target faces)", &TargeFaces);
+        TargeFaces = std::min(TargeFaces, 1000);
+        TargeFaces = std::max(TargeFaces, 100);
+        ImGui::Checkbox("Do Remesh", &do_remesh);
+
+        if (ImGui::Button("Tenso Position")) {
+          SolveTenso(do_remesh);
+          showSolved = true;
+          has_tenso = true;
+          ComputeNormals(SolvedPos, Connectivity, FaceNormalsSolved,
+                         VertNormalsSolved);
+        }
+      }
+    }
+
+    //     How to use:
+    // Get data from optimization, initialize with :
+    // testPBD = new PBD(V, F, boundarySet, anchorVert, subV, subF, nonTensileV,
+    // nonTensileF);
+
+    // Then in each tilmestep
+    // testPBD->timeStep();
+
+    // MatrixXd color;
+    // MatrixXd Vtemp = testPBD->computeStressAndVisualize(globIteration,
+    // color);
+    // // return updated mesh, one argument is the distortion colorized
+    if (ImGui::CollapsingHeader("Developable")) {
+      if (ImGui::Button("Make Developable")) {
+        if (has_tenso) {
+          MatrixXd V;
+          MatrixXi F;
+          std::set<int> cornerSet, boundarySet, anchorVert;
+          std::map<int, int> boundToFullIdx, fullToBoundIdx;
+          MatrixXd nonTensileV;
+          MatrixXi nonTensileF;
+
+          MinAlign.getDataForSimulation(V, F, boundarySet, anchorVert, _subV,
+                                        _subF, nonTensileV, nonTensileF);
+          cout << "finished get data for simulation" << endl;
+
+          if (_subV.rows() == 0) {
+            std::cout << "No data for simulation submesh! Will crash, sorry..."
+                      << std::endl;
+            return;
+          }
+          PBD testPBD(V, F, boundarySet, anchorVert, _subV, _subF, nonTensileV,
+                      nonTensileF);
+
+          //        testPBD.Solve(50, 5);
+          vector<MatrixXd> patches2DV;
+          vector<MatrixXi> patches2DF;
+          MatrixXd updatedVin3D;
+          MatrixXd distortionColorMapPerFace;
+          //        testPBD.get2DPatches(patchesV, patchesF);
+          bool passedCondition =
+              testPBD.Solve(100, 50, updatedVin3D, distortionColorMapPerFace,
+                            patches2DV, patches2DF, 0.04, 0.30, 5.);
+          // updatedVin3D contains all the 3D information, if we turn it into
+          // SolvedPos, will it be displayed?
+          std::vector<std::vector<int>> SolvedFaces;
+          EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D, SolvedPos,
+                                                     SolvedFaces);
+          //          Geo::convertEigenToGeo(;
+          cout << "Did we satisfy the conditions? " << passedCondition << endl;
+        }
+      }
+    }
+    ImGui::Separator();
+
+    if (ImGui::CollapsingHeader("Save")) {
+      if (ImGui::Button("SAVE ALL")) {
+        SaveMesh();
+        SavePatch();
+        // SaveField();
+        // SaveFeatures();
+      }
+      // if (ImGui::Button("Save Mesh")) {
+      //   SaveMesh();
+      // }
+
+      // ImGui::SameLine();
+      // if (ImGui::Button("Save Field")) {
+      //   SaveField();
+      // }
+
+      // ImGui::SameLine();
+      // if (ImGui::Button("Save Features")) {
+      //   SaveFeatures();
+      // }
+    }
+    ImGui::End();
+  }
+
+  void GLDrawMesh() {
+    bool wire = true;
+    bool smoothshade = true;
+    switch (DrawMeshMode) {
     case 0:
-      MinAlign.SMode = MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval;
+      wire = false;
+      smoothshade = true;
       break;
     case 1:
-      MinAlign.SMode =
-          MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic;
+      wire = false;
+      smoothshade = false;
       break;
     case 2:
-      MinAlign.SMode = MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced;
+      wire = true;
+      smoothshade = true;
       break;
     default:
-      assert(0); // Catch unexpected values
+      wire = true;
+      smoothshade = false;
       break;
     }
-    float val_s = MinAlign.SmoothVal;
-    ImGui::SliderFloat("Smoothing val", &val_s, 1, 10, "%f",
-                       ImGuiSliderFlags_AlwaysClamp);
-    MinAlign.SmoothVal = val_s;
 
-      ImGui::Checkbox("Remove threshold constraints", &MinAlign.removeDistanceThereshold);
+    int display_w, display_h;
+    glfwGetFramebufferSize(window, &display_w, &display_h);
+    glViewport(0, 0, display_w, display_h);
+    glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w,
+                 clear_color.z * clear_color.w, clear_color.w);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
 
-      if (has_patch) {
-      if (ImGui::Button("Tenso Position")) {
-        std::vector<std::vector<int>> SolvedFaces;
-        std::cout << "Fixing " << FixedV.size() << " Vertices" << std::endl;
-        MinAlign.setFixedPoints(FixedV);
-        // start timer
-          auto start = std::chrono::high_resolution_clock::now();
-          MinAlign.Solve(FixedTenso, SolvedPos, SolvedFaces);
-          auto end = std::chrono::high_resolution_clock::now();
-          std::chrono::duration<double, std::milli> duration = end - start;
-          std::cout << "Elapsed time: " << duration.count() << " ms\n";
+    glEnable(GL_NORMALIZE);
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
 
-          // end timer
-        showSolved = true;
-        has_tenso = true;
-      }
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(40, (GLdouble)display_w / (GLdouble)display_h, 0.1, 100);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    gluLookAt(0, 0, 3.5f, 0, 0, 0, 0, 1, 0);
+
+    trackball.GetView();
+
+    trackball.Apply();
+    // if (showTrackBall)
+    //     trackball.DrawPostApply();
+
+    glDisable(GL_CULL_FACE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE);
+
+    GLDraw::glScale(3 / MeshBox.Diag());
+    GLDraw::glTranslate(-MeshBox.Center());
+
+    bool DrawSurface = true;
+
+    // mesh.GLDrawBox();
+
+    // glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w,
+    //           mesh_color.z * mesh_color.w, mesh_color.w);
+
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glLineWidth(line_thick);
+
+    // DRAW THE BORDERS
+    int sizeBordInput = 5;
+    int sizeBoundariesInput = 15;
+    int sizeBoundariesVertsInput = 30;
+    int sizeBordDef = sizeBordInput;
+    int sizeBoundariesDef = sizeBoundariesInput;
+    int sizeFiexedVDef = sizeBoundariesVertsInput;
+
+    if (showSolved) {
+      sizeBordInput = 2;
+      sizeBoundariesInput = 5;
+      sizeBoundariesVertsInput = 8;
+    }
+
+    if (showSolved) {
+      GLDraw::glColor(solved_mesh_color);
+      // glColor4f(solved_mesh_color.x * solved_mesh_color.w,
+      //           solved_mesh_color.y * solved_mesh_color.w,
+      //           solved_mesh_color.z * solved_mesh_color.w,
+      //           solved_mesh_color.w);
+      GLDraw::DrawSurfaceMesh<ScalarType>(
+          SolvedPos, Connectivity, FaceNormalsSolved, VertNormalsSolved,
+          DrawSurface, wire, smoothshade, false);
+
+      // GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Features, sizeBordDef,
+      //                                 Geo::Point3<ScalarType>(0, 0, 1));
+
+      GLDraw::DrawVertices(SolvedPos, FixedTenso,
+                           Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
+
+      GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Boundary, sizeBordDef,
+                                      Geo::Point3<ScalarType>(0, 1, 0));
+
+      GLDraw::GLDrawBorders<ScalarType>(SolvedPos, Connectivity, NextF, 20);
+    }
+
+    // DRAW THE MESH
+    if (!showSolved)
+      GLDraw::glColor(mesh_color);
+    else
+      GLDraw::glColorAlpha<float>(mesh_color, 0.5f);
+
+    if (showMesh) {
+      GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals,
+                                          VertNormals, DrawSurface, wire,
+                                          smoothshade, showSolved);
+
+      GLDraw::GLDrawBorders<ScalarType>(VertPos, Connectivity, NextF, 20);
+    }
+    // // DRAW THE FEATURES
+    // GLDraw::GLDrawEdges<ScalarType>(VertPos, Features, sizeBoundariesInput,
+    //                                 Geo::Point3<ScalarType>(1, 0, 1));
+
+    // GLDraw::DrawVertices(VertPos, Corners, Geo::Point3<ScalarType>(1, 0, 0),
+    //                      sizeBoundariesVertsInput);
+
+    // DRAW PATCHES
+    if (showBoundaries) {
+      GLDraw::GLDrawEdges<ScalarType>(VertPos, Boundary, sizeBoundariesInput,
+                                      Geo::Point3<ScalarType>(0, 0, 1));
+
+      GLDraw::DrawVertices(VertPos, BoundaryVerts,
+                           Geo::Point3<ScalarType>(0, 1, 0),
+                           sizeBoundariesVertsInput);
+    }
+
+    glPopAttrib();
+    //}
+
+    if (has_cross_field) {
+      ScalarType scaleVal = AvEdge * (ScalarType)0.5;
+      if (showCross)
+        GLDraw::DrawCrossFields<ScalarType>(FaceCurv, scaleVal, maxQCrossVert,
+                                            minQCrossVert);
+
+      if (showSing)
+        GLDraw::DrawSingularity<ScalarType>(VertPos, SingIndex, SingValue);
     }
   }
 
-  //     How to use:
-  // Get data from optimization, initialize with :
-  // testPBD = new PBD(V, F, boundarySet, anchorVert, subV, subF, nonTensileV,
-  // nonTensileF);
+  int main(int argc, char *argv[]) {
 
-  // Then in each tilmestep
-  // testPBD->timeStep();
+    if (argc < 2) {
+      std::cout << "You should pass at least a mesh" << std::endl;
+      exit(0);
+    }
 
-  // MatrixXd color;
-  // MatrixXd Vtemp = testPBD->computeStressAndVisualize(globIteration, color);
-  // // return updated mesh, one argument is the distortion colorized
-  if (ImGui::CollapsingHeader("Developable")) {
-    if (ImGui::Button("Make Developable")) {
-      if (has_tenso) {
-        MatrixXd V;
-        MatrixXi F;
-        std::set<int> cornerSet, boundarySet, anchorVert;
-        std::map<int, int> boundToFullIdx, fullToBoundIdx;
-        MatrixXd nonTensileV;
-        MatrixXi nonTensileF;
+    bool has_load_mesh = false;
+    for (int i = 1; i < argc; i++) {
 
-        MinAlign.getDataForSimulation(V, F, boundarySet, anchorVert, _subV,
-                                      _subF, nonTensileV, nonTensileF);
-        cout << "finished get data for simulation" << endl;
+      if (GetFileExtension(std::string(argv[i])) == std::string("obj")) {
+        PathMesh = std::string(argv[i]);
+        has_load_mesh = LoadMesh(PathMesh);
+        if (!has_load_mesh)
+          exit(0);
+        continue;
+      }
 
-        if (_subV.rows() == 0) {
-          std::cout << "No data for simulation submesh! Will crash, sorry..."
-                    << std::endl;
-          return;
+      if ((GetFileExtension(std::string(argv[i])) == std::string("ffield")) ||
+          (GetFileExtension(std::string(argv[i])) == std::string("field"))) {
+        if (!has_load_mesh) {
+          std::cout << "PASS MESH BEFORE FIELD " << std::endl;
+          exit(0);
         }
-        PBD testPBD(V, F, boundarySet, anchorVert, _subV, _subF, nonTensileV,
-                    nonTensileF);
+        PathField = std::string(argv[i]);
+        has_cross_field = LoadField(PathField);
 
-        //        testPBD.Solve(50, 5);
-        vector<MatrixXd> patches2DV;
-        vector<MatrixXi> patches2DF;
-        MatrixXd updatedVin3D;
-        MatrixXd distortionColorMapPerFace;
-        //        testPBD.get2DPatches(patchesV, patchesF);
-        bool passedCondition =
-            testPBD.Solve(100, 50, updatedVin3D, distortionColorMapPerFace,
-                          patches2DV, patches2DF, 0.04, 0.30, 5.);
-        // updatedVin3D contains all the 3D information, if we turn it into
-        // SolvedPos, will it be displayed?
-        std::vector<std::vector<int>> SolvedFaces;
-        EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D, SolvedPos,
-                                                   SolvedFaces);
-        //          Geo::convertEigenToGeo(;
-        cout << "Did we satisfy the conditions? " << passedCondition << endl;
+        if (!has_cross_field)
+          exit(0);
+        continue;
       }
-    }
-  }
-  ImGui::Separator();
-  
-  if (ImGui::CollapsingHeader("Save")) {
-    if (ImGui::Button("SAVE ALL")) {
-      SaveMesh();
-      SavePatch();
-      // SaveField();
-      // SaveFeatures();
-    }
-    // if (ImGui::Button("Save Mesh")) {
-    //   SaveMesh();
-    // }
 
-    // ImGui::SameLine();
-    // if (ImGui::Button("Save Field")) {
-    //   SaveField();
-    // }
-
-    // ImGui::SameLine();
-    // if (ImGui::Button("Save Features")) {
-    //   SaveFeatures();
-    // }
-  }
-  ImGui::End();
-}
-
-void GLDrawMesh() {
-  bool wire = true;
-  bool smoothshade = true;
-  switch (DrawMeshMode) {
-  case 0:
-    wire = false;
-    smoothshade = true;
-    break;
-  case 1:
-    wire = false;
-    smoothshade = false;
-    break;
-  case 2:
-    wire = true;
-    smoothshade = true;
-    break;
-  default:
-    wire = true;
-    smoothshade = false;
-    break;
-  }
-
-  int display_w, display_h;
-  glfwGetFramebufferSize(window, &display_w, &display_h);
-  glViewport(0, 0, display_w, display_h);
-  glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w,
-               clear_color.z * clear_color.w, clear_color.w);
-  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-  glEnable(GL_LIGHTING);
-  glEnable(GL_LIGHT0);
-
-  glEnable(GL_NORMALIZE);
-  glEnable(GL_COLOR_MATERIAL);
-  glEnable(GL_CULL_FACE);
-  glEnable(GL_DEPTH_TEST);
-
-  glMatrixMode(GL_PROJECTION);
-  glLoadIdentity();
-
-  gluPerspective(40, (GLdouble)display_w / (GLdouble)display_h, 0.1, 100);
-  glMatrixMode(GL_MODELVIEW);
-  glLoadIdentity();
-  gluLookAt(0, 0, 3.5f, 0, 0, 0, 0, 1, 0);
-
-  trackball.GetView();
-
-  trackball.Apply();
-  // if (showTrackBall)
-  //     trackball.DrawPostApply();
-
-  glDisable(GL_CULL_FACE);
-  glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-  glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE);
-
-  GLDraw::glScale(3 / MeshBox.Diag());
-  GLDraw::glTranslate(-MeshBox.Center());
-
-  bool DrawSurface = true;
-
-  // mesh.GLDrawBox();
-
-  // glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w,
-  //           mesh_color.z * mesh_color.w, mesh_color.w);
-
-  glPushAttrib(GL_ALL_ATTRIB_BITS);
-  glLineWidth(line_thick);
-
-  // DRAW THE BORDERS
-  int sizeBordInput = 5;
-  int sizeBoundariesInput = 15;
-  int sizeBoundariesVertsInput = 30;
-  int sizeBordDef = sizeBordInput;
-  int sizeBoundariesDef = sizeBoundariesInput;
-  int sizeFiexedVDef = sizeBoundariesVertsInput;
-
-  if (showSolved) {
-    sizeBordInput = 2;
-    sizeBoundariesInput = 5;
-    sizeBoundariesVertsInput = 8;
-  }
-
-  if (showSolved) {
-    GLDraw::glColor(solved_mesh_color);
-    // glColor4f(solved_mesh_color.x * solved_mesh_color.w,
-    //           solved_mesh_color.y * solved_mesh_color.w,
-    //           solved_mesh_color.z * solved_mesh_color.w,
-    //           solved_mesh_color.w);
-    GLDraw::DrawSurfaceMesh<ScalarType>(SolvedPos, Connectivity, FaceNormals,
-                                        VertNormals, DrawSurface, wire,
-                                        smoothshade, false);
-
-    // GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Features, sizeBordDef,
-    //                                 Geo::Point3<ScalarType>(0, 0, 1));
-
-    GLDraw::DrawVertices(SolvedPos, FixedTenso,
-                         Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
-
-    GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Boundary, sizeBordDef,
-                                    Geo::Point3<ScalarType>(0, 1, 0));
-
-    GLDraw::GLDrawBorders<ScalarType>(SolvedPos, Connectivity, NextF, 20);
-  }
-
-  // DRAW THE MESH
-  if (!showSolved)
-    GLDraw::glColor(mesh_color);
-  else
-    GLDraw::glColorAlpha<float>(mesh_color, 0.5f);
-
-  if (showMesh) {
-    GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals,
-                                        VertNormals, DrawSurface, wire,
-                                        smoothshade, showSolved);
-
-    GLDraw::GLDrawBorders<ScalarType>(VertPos, Connectivity, NextF, 20);
-  }
-  // // DRAW THE FEATURES
-  // GLDraw::GLDrawEdges<ScalarType>(VertPos, Features, sizeBoundariesInput,
-  //                                 Geo::Point3<ScalarType>(1, 0, 1));
-
-  // GLDraw::DrawVertices(VertPos, Corners, Geo::Point3<ScalarType>(1, 0, 0),
-  //                      sizeBoundariesVertsInput);
-
-  // DRAW PATCHES
-  if (showBoundaries) {
-    GLDraw::GLDrawEdges<ScalarType>(VertPos, Boundary, sizeBoundariesInput,
-                                    Geo::Point3<ScalarType>(0, 0, 1));
-
-    GLDraw::DrawVertices(VertPos, BoundaryVerts,
-                         Geo::Point3<ScalarType>(0, 1, 0),
-                         sizeBoundariesVertsInput);
-  }
-
-  glPopAttrib();
-  //}
-
-  if (has_cross_field) {
-    ScalarType scaleVal = AvEdge * (ScalarType)0.5;
-    if (showCross)
-      GLDraw::DrawCrossFields<ScalarType>(FaceCurv, scaleVal, maxQCrossVert,
-                                          minQCrossVert);
-
-    if (showSing)
-      GLDraw::DrawSingularity<ScalarType>(VertPos, SingIndex, SingValue);
-  }
-}
-
-int main(int argc, char *argv[]) {
-
-  if (argc < 2) {
-    std::cout << "You should pass at least a mesh" << std::endl;
-    exit(0);
-  }
-
-  bool has_load_mesh = false;
-  for (int i = 1; i < argc; i++) {
-
-    if (GetFileExtension(std::string(argv[i])) == std::string("obj")) {
-      PathMesh = std::string(argv[i]);
-      has_load_mesh = LoadMesh(PathMesh);
-      if (!has_load_mesh)
-        exit(0);
-      continue;
-    }
-
-    if ((GetFileExtension(std::string(argv[i])) == std::string("ffield")) ||
-        (GetFileExtension(std::string(argv[i])) == std::string("field"))) {
-      if (!has_load_mesh) {
-        std::cout << "PASS MESH BEFORE FIELD " << std::endl;
-        exit(0);
+      if (GetFileExtension(std::string(argv[i])) == std::string("patch")) {
+        PathField = std::string(argv[i]);
+        has_patch = LoadPatch(PathField);
+        if (!has_patch) {
+          std::cout << "ERROR LOADING PATCHES" << std::endl;
+          exit(0);
+        }
+        continue;
       }
-      PathField = std::string(argv[i]);
-      has_cross_field = LoadField(PathField);
 
-      if (!has_cross_field)
-        exit(0);
-      continue;
+      // if (GetFileExtension(std::string(argv[i])) == std::string("txt")) {
+      //   std::string PathClist = std::string(argv[i]);
+      //   bool load_clist = LoadClist(PathClist, Features, true);
+      //   if (!load_clist)
+      //     exit(0);
+      //   std::cout << "Loaded Features" << std::endl;
+      //   has_load_features = true;
+      //   continue;
+      // }
+
+      // if (GetFileExtension(std::string(argv[i])) == std::string("features"))
+      // {
+      //   std::string PathFeat = std::string(argv[i]);
+      //   bool load_feat = ReadFeatures(PathFeat, Features, true);
+      //   if (!load_feat)
+      //     exit(0);
+      //   std::cout << "Loaded Features" << std::endl;
+      //   has_load_features = true;
+      //   continue;
+      // }
     }
 
-    if (GetFileExtension(std::string(argv[i])) == std::string("patch")) {
-      PathField = std::string(argv[i]);
-      has_patch = LoadPatch(PathField);
-      if (!has_patch) {
-        std::cout << "ERROR LOADING PATCHES" << std::endl;
-        exit(0);
-      }
-      continue;
+    // glWrap.m=&mesh;
+
+    if (!has_load_mesh) {
+      std::cout << "ERROR MESH NOT LOADED" << std::endl;
+      exit(0);
     }
 
-    // if (GetFileExtension(std::string(argv[i])) == std::string("txt")) {
-    //   std::string PathClist = std::string(argv[i]);
-    //   bool load_clist = LoadClist(PathClist, Features, true);
-    //   if (!load_clist)
-    //     exit(0);
-    //   std::cout << "Loaded Features" << std::endl;
-    //   has_load_features = true;
-    //   continue;
-    // }
+    InitGLFW_Window();
 
-    // if (GetFileExtension(std::string(argv[i])) == std::string("features")) {
-    //   std::string PathFeat = std::string(argv[i]);
-    //   bool load_feat = ReadFeatures(PathFeat, Features, true);
-    //   if (!load_feat)
-    //     exit(0);
-    //   std::cout << "Loaded Features" << std::endl;
-    //   has_load_features = true;
-    //   continue;
-    // }
+    InitIMGui();
+
+    trackball.center = Geo::Point3<float>(0, 0, 0);
+    trackball.radius = 1;
+    // trackball.SetSpinnable(true);
+
+    glewInit();
+    // Main loop
+    while (!glfwWindowShouldClose(window)) {
+      glfwPollEvents();
+
+      // Start the Dear ImGui frame
+      ImGui_ImplOpenGL2_NewFrame();
+      ImGui_ImplGlfw_NewFrame();
+      ImGui::NewFrame();
+      SetRenderBar();
+      SetToolBar();
+      // Rendering
+      ImGui::Render();
+
+      GLDrawMesh();
+
+      // If you are using this code with non-legacy OpenGL header/contexts
+      // (which you should not, prefer using imgui_impl_opengl3.cpp!!), you may
+      // need to backup/reset/restore other state, e.g. for current shader using
+      // the commented lines below.
+      ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
+
+      glfwMakeContextCurrent(window);
+      glfwSwapBuffers(window);
+    }
+
+    // Cleanup
+    ImGui_ImplOpenGL2_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+
+    return 0;
   }
-
-  // glWrap.m=&mesh;
-
-  if (!has_load_mesh) {
-    std::cout << "ERROR MESH NOT LOADED" << std::endl;
-    exit(0);
-  }
-
-  InitGLFW_Window();
-
-  InitIMGui();
-
-  trackball.center = Geo::Point3<float>(0, 0, 0);
-  trackball.radius = 1;
-  // trackball.SetSpinnable(true);
-
-  glewInit();
-  // Main loop
-  while (!glfwWindowShouldClose(window)) {
-    glfwPollEvents();
-
-    // Start the Dear ImGui frame
-    ImGui_ImplOpenGL2_NewFrame();
-    ImGui_ImplGlfw_NewFrame();
-    ImGui::NewFrame();
-    SetRenderBar();
-    SetToolBar();
-    // Rendering
-    ImGui::Render();
-
-    GLDrawMesh();
-
-    // If you are using this code with non-legacy OpenGL header/contexts
-    // (which you should not, prefer using imgui_impl_opengl3.cpp!!), you may
-    // need to backup/reset/restore other state, e.g. for current shader using
-    // the commented lines below.
-    ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
-
-    glfwMakeContextCurrent(window);
-    glfwSwapBuffers(window);
-  }
-
-  // Cleanup
-  ImGui_ImplOpenGL2_Shutdown();
-  ImGui_ImplGlfw_Shutdown();
-  ImGui::DestroyContext();
-
-  glfwDestroyWindow(window);
-  glfwTerminate();
-
-  return 0;
-}

@@ -1317,7 +1317,7 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
       std::vector<std::vector<int>> &_Faces)
       : VertPos(_VertPos), Faces(_Faces) //, VertPosTarget(_VertPos)
   {
-    SubSamplRatio=2;
+    SubSamplRatio=1;
     SMode=SS_Logaritmic;
     secondIterationOpt = false;// always, we start with the first iteration
     VertPosTarget = VertPos;
