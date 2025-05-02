@@ -178,140 +178,143 @@ std::vector<int> selectEveryNthBoundaryVertex(const BoundaryData &boundaryData,
 }
 
 // Helper function to recursively add midpoints
-void addMidpointsRecursive(
-        const std::vector<int>& patch,
-        std::vector<size_t>& pointIndices,
-        int remainingLevels,
-        std::unordered_set<int>& sampledVertices,
-        std::vector<int>& result) {
+void addMidpointsRecursive(const std::vector<int> &patch,
+                           std::vector<size_t> &pointIndices,
+                           int remainingLevels,
+                           std::unordered_set<int> &sampledVertices,
+                           std::vector<int> &result) {
 
-    if (remainingLevels <= 0) return;
+  if (remainingLevels <= 0)
+    return;
 
-    // Make a copy of the current indices before adding new ones
-    std::vector<size_t> currentIndices = pointIndices;
+  // Make a copy of the current indices before adding new ones
+  std::vector<size_t> currentIndices = pointIndices;
 
-    // New indices vector to collect the midpoints for this level
-    std::vector<size_t> newIndices;
+  // New indices vector to collect the midpoints for this level
+  std::vector<size_t> newIndices;
 
-    // Generate midpoints between consecutive points
-    for (size_t i = 0; i < currentIndices.size() - 1; i++) {
-        size_t start = currentIndices[i];
-        size_t end = currentIndices[i + 1];
+  // Generate midpoints between consecutive points
+  for (size_t i = 0; i < currentIndices.size() - 1; i++) {
+    size_t start = currentIndices[i];
+    size_t end = currentIndices[i + 1];
 
-        // Skip if they're adjacent points
-        if (end - start <= 1) continue;
+    // Skip if they're adjacent points
+    if (end - start <= 1)
+      continue;
 
-        // Calculate midpoint index
-        size_t mid = start + (end - start) / 2;
+    // Calculate midpoint index
+    size_t mid = start + (end - start) / 2;
 
-        // Add the midpoint to our results if not already included
-        int midVertex = patch[mid];
-        if (sampledVertices.find(midVertex) == sampledVertices.end()) {
-            result.push_back(midVertex);
-            sampledVertices.insert(midVertex);
-        }
-
-        // Add this midpoint to our new indices
-        newIndices.push_back(mid);
+    // Add the midpoint to our results if not already included
+    int midVertex = patch[mid];
+    if (sampledVertices.find(midVertex) == sampledVertices.end()) {
+      result.push_back(midVertex);
+      sampledVertices.insert(midVertex);
     }
 
-    // Merge the new midpoints into the original pointIndices array
-    // We need to maintain sorted order for the next recursion level
-    if (!newIndices.empty()) {
-        std::vector<size_t> mergedIndices;
-        mergedIndices.reserve(currentIndices.size() + newIndices.size());
+    // Add this midpoint to our new indices
+    newIndices.push_back(mid);
+  }
 
-        // Merge the two sorted arrays
-        std::merge(currentIndices.begin(), currentIndices.end(),
-                   newIndices.begin(), newIndices.end(),
-                   std::back_inserter(mergedIndices));
+  // Merge the new midpoints into the original pointIndices array
+  // We need to maintain sorted order for the next recursion level
+  if (!newIndices.empty()) {
+    std::vector<size_t> mergedIndices;
+    mergedIndices.reserve(currentIndices.size() + newIndices.size());
 
-        // Update the pointIndices for the next recursion level
-        pointIndices = mergedIndices;
+    // Merge the two sorted arrays
+    std::merge(currentIndices.begin(), currentIndices.end(), newIndices.begin(),
+               newIndices.end(), std::back_inserter(mergedIndices));
 
-        // Continue to the next level
-        addMidpointsRecursive(patch, pointIndices, remainingLevels - 1, sampledVertices, result);
-    }
+    // Update the pointIndices for the next recursion level
+    pointIndices = mergedIndices;
+
+    // Continue to the next level
+    addMidpointsRecursive(patch, pointIndices, remainingLevels - 1,
+                          sampledVertices, result);
+  }
 }
 
 // Modified function for logarithmic boundary sampling
-std::vector<int> logarithmicBoundarySampling(
-        const BoundaryData& boundaryData,
-        int level,
-        const std::set<int>& cornerSet) {
+std::vector<int> logarithmicBoundarySampling(const BoundaryData &boundaryData,
+                                             int level,
+                                             const std::set<int> &cornerSet) {
 
-    if (level < 0) return {};
+  if (level < 0)
+    return {};
 
-    std::vector<int> result;
-    std::unordered_set<int> sampledVertices;
+  std::vector<int> result;
+  std::unordered_set<int> sampledVertices;
 
-    // First, include all corner vertices
-    for (const auto& patch : boundaryData.orderedPatches) {
-        for (int vertex : patch) {
-            if (cornerSet.find(vertex) != cornerSet.end()) {
-                if (sampledVertices.find(vertex) == sampledVertices.end()) {
-                    result.push_back(vertex);
-                    sampledVertices.insert(vertex);
-                }
-            }
+  // First, include all corner vertices
+  for (const auto &patch : boundaryData.orderedPatches) {
+    for (int vertex : patch) {
+      if (cornerSet.find(vertex) != cornerSet.end()) {
+        if (sampledVertices.find(vertex) == sampledVertices.end()) {
+          result.push_back(vertex);
+          sampledVertices.insert(vertex);
         }
+      }
+    }
+  }
+
+  // Process each boundary patch separately for midpoint sampling
+  for (const auto &patch : boundaryData.orderedPatches) {
+    // Find segments between corners within this patch
+    std::vector<std::pair<int, int>> segments;
+    std::vector<int> cornerIndices;
+
+    // Identify corners in this patch
+    for (size_t i = 0; i < patch.size(); i++) {
+      if (cornerSet.find(patch[i]) != cornerSet.end()) {
+        cornerIndices.push_back(i);
+      }
     }
 
-    // Process each boundary patch separately for midpoint sampling
-    for (const auto& patch : boundaryData.orderedPatches) {
-        // Find segments between corners within this patch
-        std::vector<std::pair<int, int>> segments;
-        std::vector<int> cornerIndices;
+    // If no corners found, treat the whole patch as one segment
+    if (cornerIndices.empty()) {
+      if (!patch.empty()) {
+        segments.push_back({0, static_cast<int>(patch.size()) - 1});
+      }
+    } else {
+      // Add segment from patch start to first corner if needed
+      if (cornerIndices[0] > 0) {
+        segments.push_back({0, cornerIndices[0]});
+      }
 
-        // Identify corners in this patch
-        for (size_t i = 0; i < patch.size(); i++) {
-            if (cornerSet.find(patch[i]) != cornerSet.end()) {
-                cornerIndices.push_back(i);
-            }
-        }
+      // Add segments between consecutive corners
+      for (size_t i = 0; i < cornerIndices.size() - 1; i++) {
+        segments.push_back({cornerIndices[i], cornerIndices[i + 1]});
+      }
 
-        // If no corners found, treat the whole patch as one segment
-        if (cornerIndices.empty()) {
-            if (!patch.empty()) {
-                segments.push_back({0, static_cast<int>(patch.size()) - 1});
-            }
-        } else {
-            // Add segment from patch start to first corner if needed
-            if (cornerIndices[0] > 0) {
-                segments.push_back({0, cornerIndices[0]});
-            }
-
-            // Add segments between consecutive corners
-            for (size_t i = 0; i < cornerIndices.size() - 1; i++) {
-                segments.push_back({cornerIndices[i], cornerIndices[i+1]});
-            }
-
-            // Add segment from last corner to patch end if needed
-            if (cornerIndices.back() < static_cast<int>(patch.size()) - 1) {
-                segments.push_back({cornerIndices.back(), static_cast<int>(patch.size()) - 1});
-            }
-        }
-
-        // Apply logarithmic sampling to each segment
-        for (const auto& segment : segments) {
-            int start = segment.first;
-            int end = segment.second;
-
-            // Skip if segment is too small
-            if (end <= start) continue;
-
-            // Add midpoints recursively based on level
-
-            std::vector<size_t> pointIndices;
-            pointIndices.push_back(start);
-            pointIndices.push_back(end);
-            addMidpointsRecursive(patch, pointIndices, level, sampledVertices, result);
-        }
+      // Add segment from last corner to patch end if needed
+      if (cornerIndices.back() < static_cast<int>(patch.size()) - 1) {
+        segments.push_back(
+            {cornerIndices.back(), static_cast<int>(patch.size()) - 1});
+      }
     }
-//
-    return result;
+
+    // Apply logarithmic sampling to each segment
+    for (const auto &segment : segments) {
+      int start = segment.first;
+      int end = segment.second;
+
+      // Skip if segment is too small
+      if (end <= start)
+        continue;
+
+      // Add midpoints recursively based on level
+
+      std::vector<size_t> pointIndices;
+      pointIndices.push_back(start);
+      pointIndices.push_back(end);
+      addMidpointsRecursive(patch, pointIndices, level, sampledVertices,
+                            result);
+    }
+  }
+  //
+  return result;
 }
-
 
 template <class ScalarType> class MinimalSurfaceSolverCurvAligned {
 public:
@@ -319,9 +322,7 @@ public:
   ScalarType TimeLimit;
   ScalarType SmoothVal = 5;
   bool removeDistanceThereshold = true;
-  enum SubSampleMode{
-    SS_Interval,SS_Logaritmic,SS_Balanced
-  };
+  enum SubSampleMode { SS_Interval, SS_Logaritmic, SS_Balanced };
 
   SubSampleMode SMode;
   int SubSamplRatio;
@@ -334,8 +335,8 @@ private:
 
   std::vector<Geo::Point3<ScalarType>> SolvedPos;
   std::vector<int> Fixed;
-  std::vector<int>  manualFixed;
-  std::vector<std::vector<Index> > boundaryL;
+  std::vector<int> manualFixed;
+  std::vector<std::vector<Index>> boundaryL;
   MatrixXi subF;
   MatrixXd subV;
   bool FixAnchor;
@@ -530,10 +531,10 @@ private:
                             const std::set<int> &Fixed = std::set<int>()) {
     std::vector<Geo::Point3<ScalarType>> currPosition = SolvedPos;
 
-      MatrixXd tempV; MatrixXi tempF;
-      EigenInterface<ScalarType>::GetTriMeshData(VertPos, Faces, tempF, tempV);
-      igl::boundary_loop(tempF, boundaryL);
-
+    MatrixXd tempV;
+    MatrixXi tempF;
+    EigenInterface<ScalarType>::GetTriMeshData(VertPos, Faces, tempF, tempV);
+    igl::boundary_loop(tempF, boundaryL);
 
     x = std::vector<GRBVar>(NumVertexVariables());
     for (int i = 0; i < NumVertexVariables(); i++) {
@@ -541,32 +542,36 @@ private:
       VertexComponent(i, IndexV, IndexC);
       ScalarType CurrVal = currPosition[IndexV].V(IndexC);
 
-        // if we are in the second iteration and the vertex is a fixed one and it is also on the mesh boundary
-        // then fix it to the original position
+      // if we are in the second iteration and the vertex is a fixed one and it
+      // is also on the mesh boundary then fix it to the original position
       bool found = false;
-      for(std::vector<Index>& innerVec : boundaryL){
-        if(std::find(innerVec.begin(), innerVec.end(), IndexV) != innerVec.end()){
+      for (std::vector<Index> &innerVec : boundaryL) {
+        if (std::find(innerVec.begin(), innerVec.end(), IndexV) !=
+            innerVec.end()) {
           found = true;
           break;
         }
       }
 
-// and if we are in the fixe to bound case !!
-      if(secondIterationOpt && fixedVert(IndexV) == 1 && found && std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end() && manualFixed.size()!=0){
+      // and if we are in the fixe to bound case !!
+      if (secondIterationOpt && fixedVert(IndexV) == 1 && found &&
+          std::find(manualFixed.begin(), manualFixed.end(), IndexV) ==
+              manualFixed.end() &&
+          manualFixed.size() != 0) {
         CurrVal = VertPosTarget[IndexV].V(IndexC);
-        x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
-                            GRB_CONTINUOUS, "x_" + std::to_string(i));
-      }else
-// if we set some fixed points they also stay in position
-      if(std::find(manualFixed.begin(), manualFixed.end(), IndexV)== manualFixed.end()){
+        x[i] = model.addVar(CurrVal, CurrVal, CurrVal, GRB_CONTINUOUS,
+                            "x_" + std::to_string(i));
+      } else
+        // if we set some fixed points they also stay in position
+        if (std::find(manualFixed.begin(), manualFixed.end(), IndexV) ==
+            manualFixed.end()) {
 
           x[i] = model.addVar(-GRB_INFINITY, GRB_INFINITY, CurrVal,
-                                GRB_CONTINUOUS, "x_" + std::to_string(i));
-      }else{
-          x[i] = model.addVar(CurrVal, CurrVal, CurrVal,
-                                GRB_CONTINUOUS, "x_" + std::to_string(i));
+                              GRB_CONTINUOUS, "x_" + std::to_string(i));
+        } else {
+          x[i] = model.addVar(CurrVal, CurrVal, CurrVal, GRB_CONTINUOUS,
+                              "x_" + std::to_string(i));
         }
-
     }
   }
 
@@ -596,31 +601,32 @@ private:
     b = std::vector<GRBVar>(fullToBoundIdx.size());
 
     std::vector<int> FixCandidates;
-    if (SubSamplRatio==-1)
-    {
-      //in this case sample all
-      FixCandidates=selectEveryNthBoundaryVertex(boundaryData, 1);
-    }
-    else {
+    if (SubSamplRatio == -1) {
+      // in this case sample all
+      FixCandidates = selectEveryNthBoundaryVertex(boundaryData, 1);
+    } else {
       switch (SMode) {
-        case SS_Interval:
-          FixCandidates = selectEveryNthBoundaryVertex(boundaryData, SubSamplRatio);
-          break;
-          
-        case SS_Logaritmic:
-          FixCandidates = logarithmicBoundarySampling(boundaryData, SubSamplRatio, cornerSet);
-          break;
-          
-        case SS_Balanced:
-          assert(0); // Not implemented or should never happen
-          break;
-          
-        default:
-          assert(0); // Catch unexpected values
-          break;
+      case SS_Interval:
+        FixCandidates =
+            selectEveryNthBoundaryVertex(boundaryData, SubSamplRatio);
+        break;
+
+      case SS_Logaritmic:
+        FixCandidates =
+            logarithmicBoundarySampling(boundaryData, SubSamplRatio, cornerSet);
+        break;
+
+      case SS_Balanced:
+        assert(0); // Not implemented or should never happen
+        break;
+
+      default:
+        assert(0); // Catch unexpected values
+        break;
       }
-    // this can be replaced by
-    //std::vector<int> logSelection = logarithmicBoundarySampling(boundaryData, 3, cornerSet);
+      // this can be replaced by
+      // std::vector<int> logSelection =
+      // logarithmicBoundarySampling(boundaryData, 3, cornerSet);
     }
     for (auto i : boundarySet) { // iterate over full indices, get limited ones
                                  // from full to bound
@@ -633,16 +639,15 @@ private:
             model.addVar(fixedVert(i), fixedVert(i), fixedVert(i), GRB_BINARY,
                          "b_" + std::to_string(i));
 
-      }
-      else if ((cornerSet.find(i)!= cornerSet.end()) ||
-               (std::find(manualFixed.begin(), manualFixed.end(), i)!= manualFixed.end()))
-      {
+      } else if ((cornerSet.find(i) != cornerSet.end()) ||
+                 (std::find(manualFixed.begin(), manualFixed.end(), i) !=
+                  manualFixed.end())) {
         // fix for sure
         b[fullToBoundIdx[i]] =
             model.addVar(1.0, 1.0, 1., GRB_BINARY, "b_" + std::to_string(i));
 
       } else if (std::find(FixCandidates.begin(), FixCandidates.end(), i) !=
-                FixCandidates.end()) {
+                 FixCandidates.end()) {
         // every third one is a candidate
         b[fullToBoundIdx[i]] =
             model.addVar(0.0, 1.0, 0., GRB_BINARY, "b_" + std::to_string(i));
@@ -665,7 +670,8 @@ private:
   void SetMaxDistanceCondition(GRBModel &model, ScalarType DistVal) {
     // set max distance condition
     for (int i = 0; i < VertPos.size(); i++) {
-      if ((secondIterationOpt && fixedVert(i) == 1) ||boundarySet.find(i) != boundarySet.end()) {
+      if ((secondIterationOpt && fixedVert(i) == 1) ||
+          boundarySet.find(i) != boundarySet.end()) {
         continue;
       }
       GRBQuadExpr QExpr = 0.0;
@@ -766,7 +772,6 @@ private:
         diff(c) = x[IndexVar].get(GRB_DoubleAttr_X) - avgExpr;
         dVec(c) = d[IndexVar].get(GRB_DoubleAttr_X);
       }
-
     }
 
     anchorError = anchorW;
@@ -970,13 +975,13 @@ private:
       // SET THE MAXIMUM DISTANCE CONDITION
       // THE MAX VALUE IS PARAMETRIC WRT BBDIAGONAL
 
-      if(!removeDistanceThereshold){
-          ScalarType DistVal = pow(BBdiag * MaxD, 2);
-          ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
-          SetMaxDistanceCondition(model, DistVal);
-          SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
-          cout << "Setting max distance condition with dist val thereshold "
-               << DistVal << endl;
+      if (!removeDistanceThereshold) {
+        ScalarType DistVal = pow(BBdiag * MaxD, 2);
+        ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
+        SetMaxDistanceCondition(model, DistVal);
+        SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
+        cout << "Setting max distance condition with dist val thereshold "
+             << DistVal << endl;
       }
 
       // SET THE CONSTRAINTS THAT
@@ -1041,14 +1046,13 @@ private:
   }
 
 public:
-    void setFixedPoints(vector<int> & userInputFixedPoints) {
-        manualFixed.clear();
-        manualFixed = userInputFixedPoints;
-        for (int i : manualFixed ){
-            assert(boundarySet.find(i) != boundarySet.end());
-        }
-
+  void setFixedPoints(vector<int> &userInputFixedPoints) {
+    manualFixed.clear();
+    manualFixed = userInputFixedPoints;
+    for (int i : manualFixed) {
+      assert(boundarySet.find(i) != boundarySet.end());
     }
+  }
   void updateSeams(std::vector<int> &_corners,
                    std::vector<std::pair<int, int>> &_edges,
                    Eigen::MatrixXd &_subV, // the object consisting of submeshes
@@ -1087,28 +1091,30 @@ public:
     boundaryData = constructOrderedBoundaries(boundaryEdgeList);
   }
 
-  void getDataForSimulation(MatrixXd &_V, MatrixXi &_F, // from opt
-//                            std::set<int> &_cornerSet,
-                            std::set<int> &_boundarySet,
-                            std::set<int> &_anchorVert, // from opt
-//                            std::map<int, int> &_boundToFullIdx,
-//                            std::map<int, int> &_fullToBoundIdx, // from opt
-                            MatrixXd &_subV,
-                            MatrixXi &_subF, // read from submesh!
-                            MatrixXd &_nonTensileV, MatrixXi &_nonTensileF) {
-cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
+  void getDataForSimulation(
+      MatrixXd &_V, MatrixXi &_F, // from opt
+      //                            std::set<int> &_cornerSet,
+      std::set<int> &_boundarySet,
+      std::set<int> &_anchorVert, // from opt
+      //                            std::map<int, int> &_boundToFullIdx,
+      //                            std::map<int, int> &_fullToBoundIdx, // from
+      //                            opt
+      MatrixXd &_subV,
+      MatrixXi &_subF, // read from submesh!
+      MatrixXd &_nonTensileV, MatrixXi &_nonTensileF) {
+    cout << subF.rows() << " and vertices " << subV.rows() << endl;
     // Geo::convertGeoToEigen(SolvedPos, Faces, _V, _F);
     EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, _F, _V);
     // Geo::convertGeoToEigen(VertPosTarget, Faces, _nonTensileV, _nonTensileF);
     EigenInterface<ScalarType>::GetTriMeshData(VertPosTarget, Faces,
                                                _nonTensileF, _nonTensileV);
-//    _cornerSet = cornerSet;
+    //    _cornerSet = cornerSet;
     _boundarySet = boundarySet;
     for (int i = 0; i < Fixed.size(); i++) {
       _anchorVert.insert(Fixed[i]);
     }
-//    _boundToFullIdx = boundToFullIdx;
-//    _fullToBoundIdx = fullToBoundIdx;
+    //    _boundToFullIdx = boundToFullIdx;
+    //    _fullToBoundIdx = fullToBoundIdx;
     // read the submesh too
     _subV = subV;
     _subF = subF;
@@ -1129,81 +1135,154 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
     _totalDErrorInObjFunction = totalDErrorInObjFunction;
   }
 
-  bool SolvePositionsOnly(std::vector<int> &_Fixed,// input!!!
+  // bool SolvePositionsOnly(std::vector<int> &_Fixed,// input!!!
+  //                         std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
+  //                         std::vector<std::vector<int>> &_Faces)
+  // {
+  //     // main difference to first step
+  //     secondIterationOpt = true;
+  //     _Fixed = Fixed;
+  //     fixedVert = VectorXi::Zero(VertPos.size());
+  //     for (int i = 0; i < _Fixed.size(); i++) {
+  //         fixedVert(_Fixed[i]) = 1;
+  //     }
+
+  //     _Faces = Faces;
+  //     cotanWeightFactor = static_cast<double>(SmoothVal) ;
+  //     cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary
+  //     vertices"<<endl;
+  //     // new one
+  //     VertPosTarget = VertPos;
+  //     Geo::Box3<ScalarType> BBox;
+  //     BBox.Init(VertPos);
+  //     BBdiag = BBox.Diag();
+  //     InitLaplacianConstraint();
+
+  //     InitEdgeIdx();
+
+  //     // igl::writeOBJ("subV.obj", subV, subF);
+  //     SolvedPos = VertPos;
+
+  //     bool solvedAnchor = OptimalAnchorStep();
+  //     if (!solvedAnchor)
+  //         return false;
+  //     cout << "passed anchor step" << endl << endl << endl;
+  //     cout << "************" << endl;
+
+  //     MatrixXd VertV;
+  //     MatrixXi FacesV;
+  //     // Geo::convertGeoToEigen(SolvedPos, Faces, VertV, FacesV);
+  //     EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, FacesV,
+  //     VertV);
+
+  //     std::ostringstream timestamp;
+  //     createTimestamp(timestamp);
+
+  //     // Generate filename
+  //     std::string filename = "SolvedPosCurvAligned_" + timestamp.str() +
+  //     ".obj"; cout << endl
+  //          << endl
+  //          << "************* writing file ************" << endl
+  //          << timestamp.str() << endl
+  //          << "**************************" << endl
+  //          << endl;
+  //     // igl::writeOBJ(filename, VertV, FacesV);
+
+  //     _SolvedPos = SolvedPos;
+
+  //     bool solvedOpt = false;
+  //     bool solvedForces = false;
+
+  //     findMax();
+
+  //     cout << "end testing position before second " << endl;
+  //     std::cout << "** MaxDist:" << MaxDist << " limit " << pow(BBdiag *
+  //     MaxD, 2)
+  //               << " from " << MaxD << std::endl;
+  //     std::cout << "** MaxDistBoundary:" << maxDistBound << " limit "
+  //               << pow(BBdiag * MaxDBoundary, 2) << " from " << MaxDBoundary
+  //               << std::endl;
+
+  //     return true; //(solvedInit && solvedOpt && solvedForces);
+  // }
+
+  bool SolvePositionsOnly(std::vector<int> &_Fixed, // input!!!
                           std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
-                          std::vector<std::vector<int>> &_Faces)
-  {
-      // main difference to first step
-      secondIterationOpt = true;
-      _Fixed = Fixed;
-      fixedVert = VectorXi::Zero(VertPos.size());
-      for (int i = 0; i < _Fixed.size(); i++) {
-          fixedVert(_Fixed[i]) = 1;
-      }
+                          std::vector<std::vector<int>> &_Faces) {
 
-      _Faces = Faces;
-      cotanWeightFactor = static_cast<double>(SmoothVal) ;
-      cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary vertices"<<endl;
-      // new one
-      VertPosTarget = VertPos;
-      Geo::Box3<ScalarType> BBox;
-      BBox.Init(VertPos);
-      BBdiag = BBox.Diag();
-      InitLaplacianConstraint();
+    // main difference to first step
+    secondIterationOpt = true;
+    secondIterationOptPerform = false;
+    Fixed = _Fixed;
+    fixedVert = VectorXi::Zero(VertPos.size());
+    for (int i = 0; i < _Fixed.size(); i++) {
+      fixedVert(_Fixed[i]) = 1;
+    }
 
-      InitEdgeIdx();
+    _Faces = Faces;
+    cotanWeightFactor = static_cast<double>(SmoothVal);
+    cout << cornerSet.size() << " corners and " << boundarySet.size()
+         << " boundary vertices" << endl;
+    // new one
+    VertPosTarget = VertPos;
+    Geo::Box3<ScalarType> BBox;
+    BBox.Init(VertPos);
+    BBdiag = BBox.Diag();
+    InitLaplacianConstraint();
 
-      // igl::writeOBJ("subV.obj", subV, subF);
-      SolvedPos = VertPos;
+    InitEdgeIdx();
 
-      bool solvedAnchor = OptimalAnchorStep();
-      if (!solvedAnchor)
-          return false;
-      cout << "passed anchor step" << endl << endl << endl;
-      cout << "************" << endl;
+    // igl::writeOBJ("subV.obj", subV, subF);
+    SolvedPos = VertPos;
 
-      MatrixXd VertV;
-      MatrixXi FacesV;
-      // Geo::convertGeoToEigen(SolvedPos, Faces, VertV, FacesV);
-      EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, FacesV, VertV);
+    bool solvedAnchor = OptimalAnchorStep();
+    if (!solvedAnchor)
+      return false;
+    cout << "passed anchor step" << endl << endl << endl;
+    cout << "****" << endl;
 
-      std::ostringstream timestamp;
-      createTimestamp(timestamp);
+    MatrixXd VertV;
+    MatrixXi FacesV;
+    // Geo::convertGeoToEigen(SolvedPos, Faces, VertV, FacesV);
+    EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, FacesV, VertV);
 
-      // Generate filename
-      std::string filename = "SolvedPosCurvAligned_" + timestamp.str() + ".obj";
-      cout << endl
-           << endl
-           << "************* writing file ************" << endl
-           << timestamp.str() << endl
-           << "**************************" << endl
-           << endl;
-      // igl::writeOBJ(filename, VertV, FacesV);
+    std::ostringstream timestamp;
+    createTimestamp(timestamp);
 
+    // Generate filename
+    std::string filename = "SolvedPosCurvAligned_" + timestamp.str() + ".obj";
+    cout << endl
+         << endl
+         << "***** writing file ****" << endl
+         << timestamp.str() << endl
+         << "**********" << endl
+         << endl;
+    // igl::writeOBJ(filename, VertV, FacesV);
 
-      _SolvedPos = SolvedPos;
+    _SolvedPos = SolvedPos;
 
-      bool solvedOpt = false;
-      bool solvedForces = false;
+    bool solvedOpt = false;
+    bool solvedForces = false;
 
-      findMax();
+    findMax();
 
-      cout << "end testing position before second " << endl;
-      std::cout << "** MaxDist:" << MaxDist << " limit " << pow(BBdiag * MaxD, 2)
-                << " from " << MaxD << std::endl;
-      std::cout << "** MaxDistBoundary:" << maxDistBound << " limit "
-                << pow(BBdiag * MaxDBoundary, 2) << " from " << MaxDBoundary
-                << std::endl;
+    cout << "end testing position before second " << endl;
+    std::cout << "** MaxDist:" << MaxDist << " limit " << pow(BBdiag * MaxD, 2)
+              << " from " << MaxD << std::endl;
+    std::cout << "** MaxDistBoundary:" << maxDistBound << " limit "
+              << pow(BBdiag * MaxDBoundary, 2) << " from " << MaxDBoundary
+              << std::endl;
 
-
-      return true; //(solvedInit && solvedOpt && solvedForces);
+    return true; //(solvedInit && solvedOpt && solvedForces);
   }
+
   bool Solve(std::vector<int> &_Fixed,
              std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
              std::vector<std::vector<int>> &_Faces) {
     _Faces = Faces;
-    cotanWeightFactor = static_cast<double>(SmoothVal) ;
-    cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary vertices"<<endl;
+    cotanWeightFactor = static_cast<double>(SmoothVal);
+    cout << cornerSet.size() << " corners and " << boundarySet.size()
+         << " boundary vertices" << endl;
     // new one
     VertPosTarget = VertPos;
     Geo::Box3<ScalarType> BBox;
@@ -1317,22 +1396,22 @@ cout<<subF.rows()<<" and vertices "<<subV.rows()<<endl;
       std::vector<std::vector<int>> &_Faces)
       : VertPos(_VertPos), Faces(_Faces) //, VertPosTarget(_VertPos)
   {
-    SubSamplRatio=1;
-    SMode=SS_Logaritmic;
-    secondIterationOpt = false;// always, we start with the first iteration
+    SubSamplRatio = 1;
+    SMode = SS_Logaritmic;
+    secondIterationOpt = false; // always, we start with the first iteration
     VertPosTarget = VertPos;
 
     FixAnchor = false;
     UseCotangent = true;
     secondIterationOptPerform = true;
-//        false; // in general we want a second iteration to be performed
+    //        false; // in general we want a second iteration to be performed
 
     SecondStepWeight =
         false; // TODO bring back ! optimize interpolation weights for even
                // better reconstruction result , not sure if needed !
     //        AnchorMaxDist = true; // never used! Could be added to set a max
     //        distance for the anchor points
-    cotanWeightFactor = 5;//default, set in solve function
+    cotanWeightFactor = 5; // default, set in solve function
     MinAnchor = 5;
     MaxAnchor = 23;
     WeightTolW = 1e10; // weight of error in weighted neighbor reconstruction
