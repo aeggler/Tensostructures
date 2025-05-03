@@ -386,7 +386,8 @@ MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
     VectorXd stressPerFace = VectorXd::Zero(F.rows());
 
     stressPerFace = currentStretch.cwiseAbs().rowwise().maxCoeff();
-    igl::jet(stressPerFace, true, color);
+//    igl::jet(stressPerFace, true, color);
+    color.resize(F.rows(), 1);color= stressPerFace;
     int n = globalBoundaryVector.rows();
     for (int i = 0; i < n; i++) {
       int v0 = globalBoundaryVector(i);

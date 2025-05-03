@@ -813,10 +813,11 @@ bool MakeDevelopable() {
   vector<MatrixXd> patches2DV;
   vector<MatrixXi> patches2DF;
   MatrixXd updatedVin3D;
-  MatrixXd distortionColorMapPerFace;
+  MatrixXd  distortionPerFace;// dimension: #faces x 1, max stress per face
+
   // //        testPBD.get2DPatches(patchesV, patchesF);
   bool passedCondition = testPBD.Solve(
-      devel_num_ite, devel_sub_step, updatedVin3D, distortionColorMapPerFace,
+      devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
       patches2DV, patches2DF, devel_maxAllowed_AverageStretch,
       devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
   // then update the 3D
