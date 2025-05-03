@@ -55,11 +55,12 @@
 
 #include <mesh_subdivide.h>
 #include <triangular_remesh.h>
+#include <outline_packer.h>
 
 GLFWwindow *window;
 std::string PathMesh;
 std::string PathField;
-UI::OrbitBall trackball;
+UI::OrbitBall trackball, trackballUV;
 
 ImVec4 clear_color = ImVec4(1.0f, 1.0f, 1.0f, 1.00f);
 Geo::Point3<float> mesh_color(0.9, 0.9, 0.9);
@@ -85,12 +86,18 @@ ScalarType AvEdge = 0;
 // MESH DATA
 bool loadedMesh = false;
 std::vector<Geo::Point3<ScalarType>> VertPos, VertPosSplit, VertPos0;
+std::vector<Geo::Point2<ScalarType>> VertPosSplitUV;
 
 std::vector<std::vector<int>> Connectivity, ConnectivitySplit, Connectivity0;
 std::vector<Geo::Point3<ScalarType>> FaceNormals;
 std::vector<Geo::Point3<ScalarType>> VertNormals;
 std::vector<std::vector<int>> NextF, NextE;
+std::vector<std::vector<int>> NextFSplit, NextESplit;
 Geo::Box3<ScalarType> MeshBox;
+Geo::Box2<ScalarType> TriMeshBoxUV;
+
+bool HasUVMapping = false;
+bool ShowUV = false;
 
 bool showRopes = false;
 std::vector<Geo::Point3<double>> lampPostVert, ropeVert;
@@ -159,7 +166,7 @@ int MaxAnchor = 30; // int MinAnchor, MaxAnchor;
 float DistW = 100;
 float UseAnchorW = 10; // double DistW, UseAnchorW
 
-//data for the simulation
+// data for the simulation
 std::set<int> boundarySet, anchorVert;
 MatrixXd V;
 MatrixXi F;
@@ -332,8 +339,8 @@ void UpdatePathFromDecomposer() {
   std::vector<Geo::Point3<ScalarType>> VertPosTest;
   std::vector<std::vector<int>> FacesTest;
   PatchM.ComposeMeshFromPatches(VertPosTest, FacesTest);
-  EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest, 
-                                             _subF, _subV);
+  EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest, _subF,
+                                             _subV);
   // todo! Here we need the file with the submeshes for each patch !
   //  MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
 }
@@ -522,7 +529,11 @@ static void cursor_position_callback(GLFWwindow *window, double xpos,
   xpos *= xscale;
   ypos *= yscale;
   ypos = (display_h)-ypos;
-  trackball.MouseMove((int)xpos, (int)ypos);
+  // trackball.MouseMove((int)xpos, (int)ypos);
+  if (!ShowUV)
+    trackball.MouseMove((int)xpos, (int)ypos);
+  else
+    trackballUV.MouseMove((int)xpos, (int)ypos);
 }
 
 void mouse_button_callback(GLFWwindow *window, int button, int action,
@@ -540,15 +551,29 @@ void mouse_button_callback(GLFWwindow *window, int button, int action,
   ypos *= yscale;
   ypos = (display_h)-ypos;
 
-  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
-    trackball.MouseDown((int)xpos, (int)ypos, UI::OrbitBall::BUTTON_LEFT);
-
-  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE)
-    trackball.MouseUp((int)xpos, (int)ypos, UI::OrbitBall::BUTTON_LEFT);
+  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+    if (!ShowUV)
+      trackball.MouseDown((int)xpos, (int)ypos, UI::OrbitBall::BUTTON_LEFT);
+    else {
+      trackballUV.ButtonDown(UI::OrbitBall::KEY_CTRL);
+      trackballUV.MouseDown((int)xpos, (int)ypos, UI::OrbitBall::BUTTON_LEFT);
+    }
+  }
+  if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE) {
+    if (!ShowUV)
+      trackball.MouseUp((int)xpos, (int)ypos, UI::OrbitBall::BUTTON_LEFT);
+    else {
+      trackballUV.ButtonUp(UI::OrbitBall::KEY_CTRL);
+      trackballUV.MouseUp((int)xpos, (int)ypos, UI::OrbitBall::BUTTON_LEFT);
+    }
+  }
 }
 
 void scroll_callback(GLFWwindow *window, double xoffset, double yoffset) {
-  trackball.MouseWheel(yoffset);
+  if (!ShowUV)
+    trackball.MouseWheel(yoffset);
+  else
+    trackballUV.MouseWheel(yoffset);
 }
 
 void key_callback(GLFWwindow *window, int key, int scancode, int action,
@@ -617,6 +642,10 @@ bool crossF = (SParam.NDir == 4);
 void SetRenderBar() {
   ImGui::Begin("Render", NULL, ImGuiWindowFlags_AlwaysAutoResize);
 
+  ImGui::Checkbox("Show UV", &ShowUV);
+  if (!HasUVMapping)
+    ShowUV = false;
+
   if (ImGui::CollapsingHeader("MESH")) {
     ImGui::Checkbox("Draw Original", &showMesh);
     ImGui::Checkbox("Draw Solved", &showSolved);
@@ -639,17 +668,6 @@ void SetRenderBar() {
   ImGui::End();
 }
 
-// void DoRemesh() {
-//   RemeshPatch<ScalarType>::RemeshWithPatchDeco(VertPos, Connectivity,
-//   Boundary,
-//                                                BoundaryVerts, TargeFaces);
-//
-//   UpdatePathFromDecomposer();
-//
-//   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
-//
-//   Geo::getFFAdjacency(Connectivity, NextF, NextE);
-// }
 void UpdateSubMeshFromBoundaries() {
   VertPosSplit = VertPos;
   ConnectivitySplit = Connectivity;
@@ -754,9 +772,9 @@ void SolveTenso(bool do_remesh) {
     MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign_2(VertPos,
                                                            Connectivity);
     UpdateSolveSetup(MinAlign_2);
-    
+
     UpdateSubMeshFromBoundaries();
-    
+
     MinAlign_2.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
     std::vector<int> FixedV;
     GetFixedVert(FixedV);
@@ -768,55 +786,66 @@ void SolveTenso(bool do_remesh) {
                                   MaxAnchor, static_cast<double>(DistW),
                                   static_cast<double>(UseAnchorW),
                                   static_cast<double>(MaxDBoundary));
-    
-    MinAlign_2.getDataForSimulation(V, F, boundarySet, 
-                                    anchorVert, _subV,
-                                     _subF,nonTensileV, 
-                                    nonTensileF);
 
+    MinAlign_2.getDataForSimulation(V, F, boundarySet, anchorVert, _subV, _subF,
+                                    nonTensileV, nonTensileF);
   }
 }
 
-int devel_num_ite=100;
-int devel_sub_step=50;
-double devel_maxAllowed_AverageStretch=0.04;
-double devel_maxAllowed_Stretch=0.30;
+int devel_num_ite = 100;
+int devel_sub_step = 50;
+double devel_maxAllowed_AverageStretch = 0.04;
+double devel_maxAllowed_Stretch = 0.30;
 double devel_maxAllowed_DistanceFromPosition = 5.0;
 
 bool MakeDevelopable() {
-  
+
   if (_subV.rows() == 0) {
     std::cout << "No data for simulation submesh! Will crash, sorry..."
               << std::endl;
     return false;
   }
 
-  PBD testPBD(V, F, boundarySet, 
-              anchorVert, _subV, 
-              _subF, nonTensileV,
+  PBD testPBD(V, F, boundarySet, anchorVert, _subV, _subF, nonTensileV,
               nonTensileF);
 
-  //testPBD.Solve(50, 5);
+  // testPBD.Solve(50, 5);
   vector<MatrixXd> patches2DV;
   vector<MatrixXi> patches2DF;
   MatrixXd updatedVin3D;
   MatrixXd distortionColorMapPerFace;
   // //        testPBD.get2DPatches(patchesV, patchesF);
-  bool passedCondition =
-      testPBD.Solve(devel_num_ite, devel_sub_step, 
-                    updatedVin3D, distortionColorMapPerFace,
-                    patches2DV, patches2DF, 
-                    devel_maxAllowed_AverageStretch, 
-                    devel_maxAllowed_Stretch, 
-                    devel_maxAllowed_DistanceFromPosition);
-  //updatedVin3D contains all the 3D information, if we turn it into
-  // SolvedPos, will it be displayed?
+  bool passedCondition = testPBD.Solve(
+      devel_num_ite, devel_sub_step, updatedVin3D, distortionColorMapPerFace,
+      patches2DV, patches2DF, devel_maxAllowed_AverageStretch,
+      devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
+  // then update the 3D
   std::vector<std::vector<int>> SolvedFaces;
-  EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D, 
-                                            SolvedPos,
+  EigenInterface<ScalarType>::GetTriMeshData(F, updatedVin3D, SolvedPos,
                                              SolvedFaces);
+
+  assert(patches2DV.size() == patches2DF.size());
+
+  VertPosSplitUV.clear();
+  ConnectivitySplit.clear();
+  for (size_t i = 0; i < patches2DV.size(); i++) {
+    std::vector<Geo::Point2<ScalarType>> VertCompUV;
+    std::vector<std::vector<int>> FaceComp;
+    EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i],patches2DV[i],
+                                               VertCompUV,FaceComp);
+    AppendMesh<ScalarType>(VertPosSplitUV,ConnectivitySplit,VertCompUV,FaceComp);
+  }
+
+  Geo::OutlinePacker<ScalarType> OPack;
+  OPack.Pack(VertPosSplitUV,ConnectivitySplit,TriMeshBoxUV.Diag()/100);
+
+  TriMeshBoxUV.Init(VertPosSplitUV);
+
+  Geo::getFFAdjacency(ConnectivitySplit, NextFSplit, NextESplit);
+  //WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
   // //          Geo::convertEigenToGeo(;
   // cout << "Did we satisfy the conditions? " << passedCondition << endl;
+  HasUVMapping=true;
   return true;
 }
 
@@ -904,9 +933,9 @@ void SetToolBar() {
       ImGui::Checkbox("Match sing values", &match_sing_cond);
       ImGui::InputInt("Min Sides", &MinSides);
       ImGui::InputInt("Max Sides", &MaxSides);
-      MinSides=std::max(MinSides,2);
-      MinSides=std::min(MinSides,3);
-      MaxSides=std::max(MaxSides,5);
+      MinSides = std::max(MinSides, 2);
+      MinSides = std::min(MinSides, 3);
+      MaxSides = std::max(MaxSides, 5);
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
       }
@@ -996,14 +1025,17 @@ void SetToolBar() {
   // // return updated mesh, one argument is the distortion colorized
   if (ImGui::CollapsingHeader("Developable")) {
     ImGui::InputInt("Ite Devel", &devel_num_ite);
-    devel_num_ite=std::min(devel_num_ite,10);
+    devel_num_ite = std::min(devel_num_ite, 10);
     ImGui::InputInt("Substep Devel", &devel_sub_step);
-    devel_sub_step=std::min(devel_sub_step,5);
-    
-    ImGui::InputDouble("Ave Stretch", &devel_maxAllowed_AverageStretch, 0.0, 0.0, "%.3f");
-    ImGui::InputDouble("Max Stretch", &devel_maxAllowed_Stretch, 0.0, 0.0, "%.3f");
-    ImGui::InputDouble("Max Distance", &devel_maxAllowed_DistanceFromPosition, 0.0, 0.0, "%.3f");
-    
+    devel_sub_step = std::min(devel_sub_step, 5);
+
+    ImGui::InputDouble("Ave Stretch", &devel_maxAllowed_AverageStretch, 0.0,
+                       0.0, "%.3f");
+    ImGui::InputDouble("Max Stretch", &devel_maxAllowed_Stretch, 0.0, 0.0,
+                       "%.3f");
+    ImGui::InputDouble("Max Distance", &devel_maxAllowed_DistanceFromPosition,
+                       0.0, 0.0, "%.3f");
+
     if (has_tenso)
       if (ImGui::Button("Make Developable")) {
         MakeDevelopable();
@@ -1086,6 +1118,78 @@ void SetToolBar() {
     // }
   }
   ImGui::End();
+}
+
+void GLDrawMeshUV() {
+  int display_w, display_h;
+  glfwGetFramebufferSize(window, &display_w, &display_h);
+  glViewport(0, 0, display_w, display_h);
+  glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w,
+               clear_color.z * clear_color.w, clear_color.w);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+  glEnable(GL_LIGHTING);
+  glEnable(GL_LIGHT0);
+
+  glEnable(GL_NORMALIZE);
+  glEnable(GL_COLOR_MATERIAL);
+  glEnable(GL_CULL_FACE);
+  glEnable(GL_DEPTH_TEST);
+
+  glMatrixMode(GL_PROJECTION);
+  glLoadIdentity();
+
+  gluPerspective(40, (GLdouble)display_w / (GLdouble)display_h, 0.1, 100);
+  glMatrixMode(GL_MODELVIEW);
+  glLoadIdentity();
+
+  gluLookAt(0, 0, 3.5f, 0, 0, 0, 0, 1, 0);
+
+  trackballUV.GetView();
+  trackballUV.Apply();
+
+  GLDraw::glScale(3 / TriMeshBoxUV.Diag());
+  GLDraw::glTranslate(-TriMeshBoxUV.Center());
+
+  // bool Wire = ((DrawMode == 2) || (DrawMode == 3));
+  // //    if (showInitialMeshing)
+  // //    {
+  // //
+  //GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
+
+  // //
+  GLDraw::DrawUVMesh<ScalarType>(VertPosSplitUV,ConnectivitySplit,true,true,GLDraw::TRTriangle);
+  GLDraw::GLDrawBorders<ScalarType>(VertPosSplitUV,ConnectivitySplit,NextFSplit,(ScalarType)10);
+  // //
+  // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
+  // //    }
+
+  // if (showDevelopableConstraints) {
+  //   Geo::Point3<ScalarType> colorLine(0, 0, 0);
+  //   ScalarType ThickL = 2;
+  //   GLDraw::GLDrawEdges<ScalarType>(UVSolvedRefinedMesh,
+  //                                   DevCond.DData.SolvedDevelopabilityEdges,
+  //                                   ThickL, colorLine);
+  // }
+  // if (showRemeshedDevelopable) {
+  //   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh,
+  //   //                                   DevCond.DData.RefinedFaces,
+  //   //                                   NextFRefinedSolved, (ScalarType)10);
+  //   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,
+  //   // RemeshedSolvedFaces, NextFRemeshSolved, (ScalarType)10);
+
+  //   // Geo::Point3<ScalarType> solved_mesh_color(0.4, 0.9, 0.5);
+  //   // GLDraw::glColor(solved_mesh_color);
+  //   // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,
+  //   //                                DevCond.DData.RefinedFaces, Wire, true,
+  //   //                                GLDraw::TRTriangle);
+  //   GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,
+  //                                     RemeshedSolvedFaces,
+  //                                     NextFRemeshSolved, (ScalarType)10);
+  //   GLDraw::glColor(Geo::Point3<ScalarType>(0,0,1));
+  //   GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces,
+  //   Wire, true, GLDraw::TRTriangle);
+  // }
 }
 
 void GLDrawMesh() {
@@ -1323,6 +1427,9 @@ int main(int argc, char *argv[]) {
 
   trackball.center = Geo::Point3<float>(0, 0, 0);
   trackball.radius = 1;
+
+  trackballUV.center = Geo::Point3<float>(0, 0, 0);
+  trackballUV.radius = 1;
   // trackball.SetSpinnable(true);
 
   glewInit();
@@ -1339,7 +1446,10 @@ int main(int argc, char *argv[]) {
     // Rendering
     ImGui::Render();
 
-    GLDrawMesh();
+    if (!ShowUV)
+      GLDrawMesh();
+    else
+      GLDrawMeshUV();
 
     // If you are using this code with non-legacy OpenGL header/contexts
     // (which you should not, prefer using imgui_impl_opengl3.cpp!!), you may
