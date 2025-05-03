@@ -15,6 +15,7 @@
 #include <iostream>
 #include <memory>
 
+using namespace std;
 class BoundaryNormalOptimization {
 public:
     BoundaryNormalOptimization(
