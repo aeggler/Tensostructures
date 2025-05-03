@@ -777,6 +777,11 @@ void SolveTenso(bool do_remesh) {
   }
 }
 
+int devel_num_ite=100;
+int devel_sub_step=50;
+double devel_maxAllowed_AverageStretch=0.04;
+double devel_maxAllowed_Stretch=0.30;
+double devel_maxAllowed_DistanceFromPosition = 5.0;
 
 bool MakeDevelopable() {
   
@@ -798,10 +803,12 @@ bool MakeDevelopable() {
   MatrixXd distortionColorMapPerFace;
   // //        testPBD.get2DPatches(patchesV, patchesF);
   bool passedCondition =
-      testPBD.Solve(100, 50, updatedVin3D, 
-                    distortionColorMapPerFace,
+      testPBD.Solve(devel_num_ite, devel_sub_step, 
+                    updatedVin3D, distortionColorMapPerFace,
                     patches2DV, patches2DF, 
-                    0.04, 0.30, 5.);
+                    devel_maxAllowed_AverageStretch, 
+                    devel_maxAllowed_Stretch, 
+                    devel_maxAllowed_DistanceFromPosition);
   //updatedVin3D contains all the 3D information, if we turn it into
   // SolvedPos, will it be displayed?
   std::vector<std::vector<int>> SolvedFaces;
@@ -988,6 +995,15 @@ void SetToolBar() {
 
   // // return updated mesh, one argument is the distortion colorized
   if (ImGui::CollapsingHeader("Developable")) {
+    ImGui::InputInt("Ite Devel", &devel_num_ite);
+    devel_num_ite=std::min(devel_num_ite,10);
+    ImGui::InputInt("Substep Devel", &devel_sub_step);
+    devel_sub_step=std::min(devel_sub_step,5);
+    
+    ImGui::InputDouble("Ave Stretch", &devel_maxAllowed_AverageStretch, 0.0, 0.0, "%.3f");
+    ImGui::InputDouble("Max Stretch", &devel_maxAllowed_Stretch, 0.0, 0.0, "%.3f");
+    ImGui::InputDouble("Max Distance", &devel_maxAllowed_DistanceFromPosition, 0.0, 0.0, "%.3f");
+    
     if (has_tenso)
       if (ImGui::Button("Make Developable")) {
         MakeDevelopable();
