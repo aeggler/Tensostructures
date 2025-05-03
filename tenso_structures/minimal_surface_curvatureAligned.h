@@ -514,6 +514,7 @@ private:
 
     // the quadratic objective
     GRBQuadExpr objective;
+    bool useQuadConstr = false;
 
     void ResetGRBVariables() {
         x.clear();
@@ -979,7 +980,7 @@ private:
                 cout << "Setting max distance condition with dist val thereshold "
                      << DistValBoundary << endl;
             }
-            if(secondIterationOpt && !secondIterationOptPerform){
+            if(secondIterationOpt && !secondIterationOptPerform && useQuadConstr){
                 ScalarType DistValBoundary = pow(BBdiag * MaxDBoundary, 2);
 //            SetMaxDistanceCondition(model, DistVal);
                 SetMaxDistanceConditionFixedPoints(model, DistValBoundary);
@@ -1223,11 +1224,12 @@ public:
     bool SolvePositionsOnly(std::vector<int> &_Fixed, // input!!!
                             std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
                             std::vector<std::vector<int>> &_Faces,
-                            int MinAnchor_, int MaxAnchor_, double DistW_, double UseAnchorW_, double MaxDBoundary_) {
+                            int MinAnchor_, int MaxAnchor_, double DistW_, double UseAnchorW_, double MaxDBoundary_, bool withQuadConstr) {
         updateParameters(MinAnchor_, MaxAnchor_, DistW_, UseAnchorW_);
         MaxDBoundary = MaxDBoundary_;
         // main difference to first step
         secondIterationOpt = true;
+        useQuadConstr = withQuadConstr;
         secondIterationOptPerform = false;
         Fixed = _Fixed;
         fixedVert = VectorXi::Zero(VertPos.size());

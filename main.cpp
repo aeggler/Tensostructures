@@ -154,7 +154,7 @@ Geo::TriRemParam<ScalarType> RemP;
 
 int TargeFaces = 500;
 bool do_remesh = true;
-
+bool useQuadConstr = false;
 float SolutionGap = 0.1;
 int TimeLimit = 100;
 int SubSampleM = 1;
@@ -712,7 +712,7 @@ void UpdateSolveSetup(MinimalSurfaceSolverCurvAligned<ScalarType> &MinAlign) {
   MinAlign.SubSamplRatio = SubSampleRatio;
 }
 
-void SolveTenso(bool do_remesh) {
+void SolveTenso(bool do_remesh, bool useQuadConstr) {
   MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign(VertPos, Connectivity);
   UpdateSolveSetup(MinAlign);
 
@@ -785,7 +785,7 @@ void SolveTenso(bool do_remesh) {
     MinAlign_2.SolvePositionsOnly(FixedTenso, SolvedPos, SolvedFaces, MinAnchor,
                                   MaxAnchor, static_cast<double>(DistW),
                                   static_cast<double>(UseAnchorW),
-                                  static_cast<double>(MaxDBoundary));
+                                  static_cast<double>(MaxDBoundary), useQuadConstr);
 
     MinAlign_2.getDataForSimulation(V, F, boundarySet, anchorVert, _subV, _subF,
                                     nonTensileV, nonTensileF);
@@ -1012,9 +1012,9 @@ void SetToolBar() {
       TargeFaces = std::min(TargeFaces, 1000);
       TargeFaces = std::max(TargeFaces, 100);
       ImGui::Checkbox("Do Remesh", &do_remesh);
-
+      ImGui::Checkbox("Use Quad Constr", &useQuadConstr);
       if (ImGui::Button("Tenso Position")) {
-        SolveTenso(do_remesh);
+        SolveTenso(do_remesh, useQuadConstr);
         showSolved = true;
         has_tenso = true;
         ComputeNormals(SolvedPos, Connectivity, FaceNormalsSolved,
