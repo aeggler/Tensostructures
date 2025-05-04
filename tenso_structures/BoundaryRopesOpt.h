@@ -172,6 +172,7 @@ public:
             // create a quadratic objective function
             double upperBound = 100;
             GRBQuadExpr objective = 0.0;
+            cout<<"using connection penalty "<<connection_penalty_<<endl;
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
 
                 Eigen::Vector3d vertex_normal = N_.row(vertices_of_interest_[i]).normalized();
@@ -182,9 +183,9 @@ public:
                 GRBLinExpr used_count = 0;
 
                 for (int j = 0; j < max_boundary_points_; j++) {
-                    // Add connection penalty
+                    // Add connection penalty, this term seems fine
                     objective += connection_penalty_ * use_connection[i][j];
-                    for(int l = 0 ; l<maxVal; l++){
+                    for(int l = 0 ; l<=maxVal; l++){
                         b1 += boundary_points_[l](0) * s_index_indicators[j][l]  * use_connection[i][j];
                         b2 += boundary_points_[l](1) * s_index_indicators[j][l]  * use_connection[i][j];
                     }
@@ -200,16 +201,6 @@ public:
                 model.addQConstr(b2_lin == b2, "b2_lin_" + std::to_string(i));
                 model.addQConstr(b3_lin == b3, "b3_lin_" + std::to_string(i));
 
-//                GRBVar used_count_var = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
-//                model.addQConstr(used_count == used_count_var, "uc" + std::to_string(i));
-//
-//                GRBVar inv_used_count = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
-//                model.addGenConstrPow(inv_used_count, used_count_var, -1.0, "inv_count");
-//                // compute the vector as average of the directions - start position
-//                  // computes plain average , therfore also normalize hte currV part by number of terms
-//                GRBQuadExpr b1_used = b1_lin* inv_used_count -vCurr(0);
-//                GRBQuadExpr b2_used = b2_lin* inv_used_count -vCurr(1);
-//                GRBQuadExpr b3_used = b3_lin* inv_used_count -vCurr(2);
                 GRBQuadExpr b1_used = b1_lin -vCurr(0) * used_count; // computed a weighted average
                 GRBQuadExpr b2_used = b2_lin -vCurr(1) * used_count;
                 GRBQuadExpr b3_used = b3_lin -vCurr(2) * used_count;
@@ -232,15 +223,9 @@ public:
                 GRBVar norm_inv = model.addVar(0.0, upperBound, 0.0, GRB_CONTINUOUS);
                 model.addGenConstrPow(norm_inv, norm_var, -0.5, "norm_inv_" + std::to_string(i));
 
-                // the normalized dot product
-//                GRBQuadExpr alignment = b1_used_lin * norm_inv  *vertex_normal(0) +
-//                             b2_used_lin * norm_inv *vertex_normal(1) +
-//                             b3_used_lin * norm_inv *vertex_normal(2);
-
-// alternative: compute the difference |b_normalized - vertex_normal| -> gives how much they differ in direction
-                GRBQuadExpr alignment1 = (b1_used_lin *norm_inv -vertex_normal(0)) ;
-                GRBQuadExpr alignment2 =        (b2_used_lin *norm_inv - vertex_normal(1)) ;
-                GRBQuadExpr alignment3 =       (b3_used_lin *norm_inv - vertex_normal(2));
+                GRBQuadExpr alignment1 = (b1_used_lin *norm_inv - vertex_normal(0)) ;
+                GRBQuadExpr alignment2 = (b2_used_lin *norm_inv - vertex_normal(1)) ;
+                GRBQuadExpr alignment3 = (b3_used_lin *norm_inv - vertex_normal(2));
                 GRBVar al1 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
                 GRBVar al2 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
                 GRBVar al3 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
@@ -249,17 +234,12 @@ public:
                 model.addQConstr(al3 == alignment3, "al3_" + std::to_string(i));
 
                 objective += normAlignWeight * (al1*al1 + al2*al2 + al3*al3); // normAlignWeight * alignment;
-//                GRBVar alignment_abs = model.addVar(0.0, GRB_INFINITY, 0.0, GRB_CONTINUOUS);
-//                model.addQConstr(alignment_abs >= alignment, "abs_pos");
-//                model.addQConstr(alignment_abs >= -alignment, "abs_neg");
-//
-//                objective +=normAlignWeight* alignment_abs;// alignment_abs;
 
             }
 
             // Set the objective function (maximize)
             model.setObjective(objective, GRB_MINIMIZE);
-
+cout<<"using norm align weight "<<normAlignWeight_<<endl;
             // Set optimization parameters
 
             model.set(GRB_IntParam_OutputFlag, 1);      // Show output
@@ -310,67 +290,76 @@ public:
  void printResults( std::vector<Geo::Point3<double>>& lampPostVert,
                     std::vector<std::pair<int, int>>& lampPostEdge,
                     std::vector<Geo::Point3<double>>& ropeVert,
-                    std::vector<std::pair<int, int>>& ropeEdge) const {
+                    std::vector<std::pair<int, int>>& ropeEdge,
+                    vector<double> &ropeTension) const {
         std::cout << "Boundary parameters (s values):" << std::endl;
         lampPostVert.resize(2*boundary_params_.size());
         lampPostEdge.resize(boundary_params_.size());
         vector<double> maxLampPostHeight(boundary_params_.size(), 0);
 
-     for (size_t i = 0; i < boundary_params_.size(); i++) {
-            std::cout << "  s_" << i << ": " << boundary_params_[i]<<" "<<boundary_points_[i].transpose() << std::endl;
-     }
+
     int count = 0 ;
      double objConnections= 0;
      double objAlign = 0;
      std::cout << "\nConnections and heights:" << std::endl;
+
      for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
          std::cout << "Vertex " << vertices_of_interest_[i] << ":" << std::endl;
          bool has_connections = false;
-         double total_alignment = 0.0;
+         double sumStatus = 0.0;
          int num_connections = 0;
-         Eigen::VectorXd computeForce = Eigen::VectorXd::Zero(3);
+         Eigen::VectorXd b = Eigen::VectorXd::Zero(3);
+         Eigen::Vector3d vertex_normal = N_.row(vertices_of_interest_[i]).normalized();
+         Eigen::Vector3d vCurr = V_.row(vertices_of_interest_[i]);
 
-         for (size_t j = 0; j < boundary_params_.size(); j++) {
+         for (size_t j = 0; j < max_boundary_points_; j++) {
              if (connection_status_[i][j]>0) {
                  objConnections+= connection_penalty_* connection_status_[i][j];
                  has_connections = true;
                  num_connections++;
 
                  Eigen::Vector3d boundary_pos = computeBoundaryPosition(boundary_params_[j], heights_[i][j]);
-                 Eigen::Vector3d elevated_pos = boundary_pos;
-                 elevated_pos(2) += heights_[i][j];
+                 b += boundary_pos *connection_status_[i][j];
+                 sumStatus += connection_status_[i][j];
+
                  maxLampPostHeight[j] = std::max(maxLampPostHeight[j], heights_[i][j]);
-
-                 Eigen::Vector3d vertex_pos = V_.row(vertices_of_interest_[i]);
-                 Eigen::Vector3d vertex_normal = N_.row(vertices_of_interest_[i]);
-
-                 Eigen::Vector3d direction = (elevated_pos - vertex_pos).normalized();
-                 computeForce += (elevated_pos-vertex_pos)*connection_status_[i][j];
-                 double alignment = direction.dot(vertex_normal);
-                 total_alignment += alignment;
 
                  int connectorIdx = boundary_params_[j];
                  int vIdx = vertices_of_interest_[i];
                  ropeVert.push_back(Geo::Point3<double>(V_.row(vIdx)(0), V_.row(vIdx)(1), V_.row(vIdx)(2)));
                  ropeVert.push_back(Geo::Point3<double>(boundary_points_[connectorIdx](0), boundary_points_[connectorIdx](1), heights_[i][j]));
                  ropeEdge.push_back(std::pair<int, int>(2*count, 2*count+1));
+                 ropeTension.push_back(connection_status_[i][j]);
                  count++;
 
                  std::cout << j <<"  Connected to boundary at s=" << boundary_params_[j]
                  << " with height=" << heights_[i][j]
-                 << " (alignment: " << alignment << "), amount = "<<connection_status_[i][j] << std::endl;
+                 << //" (alignment: " << alignment << "),"
+                                                    " amount = "<<connection_status_[i][j] << std::endl;
              }
          }
 
+
+
          if (has_connections) {
+             double epsilon = 1e-6;
+             b(0) -= sumStatus * vCurr(0);
+             b(1) -= sumStatus * vCurr(1);
+             b(2) -= sumStatus * vCurr(2);
              cout<<"Normal would be "<<N_.row(vertices_of_interest_[i])<<endl;
-             cout<<"Computed force is: "<<computeForce.normalized().transpose()<<endl;
-             auto diff = computeForce.normalized().transpose() - N_.row(vertices_of_interest_[i]);
-             cout<<"intermediate "<<diff<<endl;
-             double normDiff = diff.norm();
-             cout<<"so we get a difference of : "<<normDiff <<endl;
+             cout<<"Computed force is: "<<b.normalized().transpose()<<endl;
+
+            double bNorm2 = b.squaredNorm()+ epsilon; // avoid division by zero
+            double bNorm = sqrt(bNorm2);
+            b(0) *= bNorm;
+            b(1) *= bNorm;
+            b(2) *= bNorm;
+             double diff1 = b(0) - vertex_normal( 0);
+             double diff2 = b(1) - vertex_normal( 1);
+             double diff3 = b(2) - vertex_normal( 2);
+             double normDiff = diff1*diff1+diff2*diff2+diff3*diff3 ;
+             cout<<"so we get a difference of : "<<normDiff <<endl<<endl;
              objAlign += normDiff * normAlignWeight_;
-             std::cout << "  Average alignment: " << (total_alignment / num_connections) << std::endl;
          } else {
              std::cout << "  No valid connections found." << std::endl;
          }
@@ -379,7 +368,7 @@ public:
      cout<<vertices_of_interest_.size()<<" total vertices to connect to"<<endl;
      cout<<endl<<endl<<"The total  penalty is: "<<objConnections+ objAlign<<endl;
      cout<<"The alignment penalty is: "<<objAlign<<endl;
-     cout<<"The connection penalty is: "<<objConnections<<endl;
+     cout<<"The connection penalty is: "<<objConnections<<endl<<endl;
 
      // create vertices for lamp posts
      for(int i = 0 ; i<boundary_params_.size(); i++){

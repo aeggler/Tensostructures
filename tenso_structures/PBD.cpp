@@ -83,77 +83,55 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
                               double maxAllowed_DistanceFromPosition
                               ) {
   double maxRelDistortion = -1.;
-  double distortionSum = 0;
-  int maxDistortionIndex1, maxDistortionIndex2;
-  std::vector<double> relDistortionVec;
-  MatrixXd currentLengths;
-  igl::edge_lengths(V, F, currentLengths);
-  for (int i = 0; i < numPatches; i++) { //
-    std::map<int, int> mapPatchToFull;
-    MatrixXi FpatchI;
-    int patchSize = listOfSizes(i);
-    VectorXi patch = VectorXi::Zero(patchSize);
-    for (int j = 0; j < patchSize; j++) {
-      patch(j) = perPatch2DVert[i][j];
-    }
-    // Step 1 extract the mesh
-    MatrixXd VpatchI;
-    extract_submesh(V, F, patch, VpatchI, FpatchI, mapPatchToFull);
-    for (int j = 0; j < FpatchI.rows(); j++) {
-      for (int c = 0; c < 3; c++) {
-        int vv0 = FpatchI(j, c);
-        int vv1 = FpatchI(j, (c + 1) % 3);
-        int v0 = mapPatchToFull[vv0];
-        int v1 = mapPatchToFull[vv1];
-        if (v1 < v0)
-          swap(v0, v1);
-        if (edgeToFaceAndIndex.find(make_pair(v0, v1)) ==
-            edgeToFaceAndIndex.end()) {
-          cout << "in analyze step: error face for update not found" << endl;
-          exit(1);
-        }
-        // face found, we can update the rest length
-        pair<int, int> faceAndIndex = edgeToFaceAndIndex[make_pair(v0, v1)];
-        double temp = currentLengths(faceAndIndex.first, faceAndIndex.second);
-        double diff =
-            temp -
-            restLengths(
-                j, (c + 2) %
-                       3); // because at this point rest lengths are 2d lengths
-        double relDistortion = abs(diff) / temp;
+  int maxDistortionIdx1, maxDistortionIdx2;
+  MatrixXd currentEdgeLengths;
+  igl::edge_lengths(V, F, currentEdgeLengths);
 
-        if (relDistortion > maxRelDistortion) {
-          maxRelDistortion = relDistortion;
-          maxDistortionIndex1 = v0;
-          maxDistortionIndex2 = v1;
-        }
-        double factor = 0.5;
-        // if boundary then change has double power
-        if (globalBoundary.contains(v0) && globalBoundary.contains(v1)) {
-          factor *= 2;
-          relDistortionVec.push_back(
-              relDistortion); // so that it is also twice in the average
-        }
-        // avoid summing twice
-        distortionSum += factor * abs(diff);
-        relDistortionVec.push_back(relDistortion);
+
+  MatrixXd currentStretch = MatrixXd::Zero(restLengths.rows(), restLengths.cols());
+  double currentStretchSum = 0;
+  for (int i = 0; i < restLengths.rows(); i++) {
+      for (int j = 0; j < restLengths.cols(); j++) {
+          if (abs(currentEdgeLengths(i, j) - restLengths(i, j)) < 1e-12) {
+                currentStretch(i, j) = 0;
+                continue;
+            }
+          assert(restLengths(i, j) > 1e-5);
+          // consistent computation with mapping computation
+          // centered around 1 if no stretch-> 0
+          currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) - 1;
+          currentStretchSum += abs(currentStretch(i, j));
+          if(abs(currentStretch(i, j)) > maxRelDistortion) {
+              maxDistortionIdx1 = i;
+              maxDistortionIdx2 = j;
+          }
+          maxRelDistortion = max(maxRelDistortion, abs(currentStretch(i, j)));
       }
-    }
   }
-  int count = static_cast<double>(relDistortionVec.size());
-  double avg =
-      std::reduce(relDistortionVec.begin(), relDistortionVec.end()) / (count);
-  cout << endl
-       << endl
-       << "In last simulation: Sum of distortions " << distortionSum
-       << ", relative distortion " << avg * 100 << "%" << endl;
-  cout << "In last simulation: Max relative distortion "
-       << maxRelDistortion * 100 << " % , occurs between verts "
-       << maxDistortionIndex1 << " and " << maxDistortionIndex2 << endl
-       << endl;
-  VectorXd diff = (V-V_initial).rowwise().norm();
-  double maxDiff = diff.maxCoeff();
-  bool distanceThereshold = maxDiff<maxAllowed_DistanceFromPosition;
+  double avg = currentStretchSum /( restLengths.rows() * restLengths.cols());
+    //    if(globalCount%100==0)
+    //        printHistogram(currentStretch);
+    double perVertAverage = false;
+    double perFaceAverage = false;
+    double perFaceMax = true;
+
+    cout << endl << endl << "In last simulation: avg relative distortion " << avg * 100 << "%" << endl;
+  cout << "In last simulation: Max relative distortion "<< maxRelDistortion * 100 << " % , occurs between verts "
+       << maxDistortionIdx1 << " and " << maxDistortionIdx2 << endl << endl;
+
+
+  // it is time to do another step of the distance to the original mesh
+  // measure!
+  MatrixXd squareD;
+  MatrixXi I;
+  MatrixXd C;
+  //        MatrixXd nonTensileVcurr = nonTensileV;// getNonTensileV();
+  igl::point_mesh_squared_distance(V, nonTensileV, F, squareD, I, C);
+
+  double maxDist = squareD.maxCoeff();
+  double distSum = squareD.sum();
+
+  bool distanceThereshold = maxDist<maxAllowed_DistanceFromPosition;
   bool averageStretch = avg<maxAllowed_AverageStretch;
   bool maxStretch = maxRelDistortion<maxAllowed_Stretch;
   return (distanceThereshold && averageStretch && maxStretch);
@@ -641,9 +619,7 @@ bool PBD::Solve(int num_ite,
     updated3D = computeStressAndVisualize(global_iteration,color);
 
   }
-  cout<<"before 2d patches"<<endl;
   get2DPatches(patches2DV, patches2DF);
-  cout<<"after 2d patches"<<endl;
   return analyzeDistortion(maxAllowed_AverageStretch,
                       maxAllowed_Stretch,
                       maxAllowed_DistanceFromPosition);
