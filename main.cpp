@@ -965,9 +965,9 @@ void SetToolBar() {
   // // return updated mesh, one argument is the distortion colorized
   if (ImGui::CollapsingHeader("Developable")) {
     ImGui::InputInt("Ite Devel", &devel_num_ite);
-    devel_num_ite = std::min(devel_num_ite, 10);
+    devel_num_ite = std::max(devel_num_ite, 10);
     ImGui::InputInt("Substep Devel", &devel_sub_step);
-    devel_sub_step = std::min(devel_sub_step, 5);
+    devel_sub_step = std::max(devel_sub_step, 5);
 
     ImGui::InputDouble("Ave Stretch", &devel_maxAllowed_AverageStretch, 0.0,
                        0.0, "%.3f");
