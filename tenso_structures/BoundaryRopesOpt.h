@@ -22,6 +22,7 @@ public:
             const Eigen::MatrixXd &V,
             const Eigen::MatrixXi &F,
             const std::vector<int> &vertices_of_interest,
+            const Eigen::MatrixXd& restLengths,
             int max_boundary_points = 5,
             int max_connections_per_vertex = 3,
             double connection_penalty = 0.1  // Penalty for each connection to minimize connections
@@ -29,6 +30,7 @@ public:
             V_(V),
             F_(F),
             vertices_of_interest_(vertices_of_interest),
+            restLengths_(restLengths),
             max_boundary_points_(max_boundary_points),
             max_connections_per_vertex_(max_connections_per_vertex),
             connection_penalty_(connection_penalty) {
@@ -71,6 +73,52 @@ public:
         // Compute vertex normals
         igl::per_vertex_normals(V_, F_, N_);
         N_.rowwise().normalize();
+
+        tensionForcePerVert.resize(vertices_of_interest_.size(), 3);
+        MatrixXd currentRestLengths;
+        igl::edge_lengths(V_, F_, currentRestLengths);
+        vector<vector<int>> vertexFaceAdjecencyList;
+        createVertexFaceAdjacencyList(F_, vertexFaceAdjecencyList);
+        double gravityFactor = 0.05;
+
+        for(int i = 0; i < vertices_of_interest_.size(); i++){
+            int v = vertices_of_interest_[i];
+            Eigen::Vector3d force = Eigen::Vector3d::Zero();
+            cout<<"vertex of interest "<<v<<endl;
+            cout<<"size of adj list "<<vertexFaceAdjecencyList[v].size()<<endl;
+            for(int j = 0; j < vertexFaceAdjecencyList[v].size(); j++){
+                int f = vertexFaceAdjecencyList[v][j];
+
+                int viIdx;
+                if(F_(f, 0) == v){
+                    viIdx = 0;
+                }else if (F_(f, 1) == v){
+                    viIdx = 1;
+                }else if (F_(f, 2) == v){
+                    viIdx = 2;
+                }else{
+                    std::cout<<"Error: vertex "<<v<<" not found in face "<<f<<std::endl;
+                    continue;
+                }
+
+                Eigen::Vector3d vi = V_.row(F_(f, viIdx));
+                int plus1 = (viIdx+1)%3;
+                int plus2 = (viIdx+2)%3;
+                Eigen::Vector3d v1 = V_.row(F_(f, plus1));
+                Eigen::Vector3d v2 = V_.row(F_(f, plus2));
+                // compute forces to both
+                Eigen::Vector3d edge1 = v1 - vi;
+                Eigen::Vector3d edge2 = v2 - vi;
+                Eigen::Vector3d force1 = edge1 * (restLengths_(f, plus2 )- currentRestLengths(f, plus2)) /2;// because the edge appears in two faces
+                Eigen::Vector3d force2 = edge2 * (restLengths_(f, plus1) - currentRestLengths(f, plus1)) /2;
+                force += force1 + force2;
+
+            }
+            Eigen::Vector3d gravity = Eigen::Vector3d(0, 0, -9.81) * gravityFactor;
+            force += gravity;
+            tensionForcePerVert.row(i) = force;
+        }
+        cout<<tensionForcePerVert<<endl<<"********* testing tension force per vertex *********"<<endl;
     }
 
     // Compute a point on the boundary based on parameter s ∈ [0,1]
@@ -176,6 +224,10 @@ public:
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
 
                 Eigen::Vector3d vertex_normal = N_.row(vertices_of_interest_[i]).normalized();
+                cout<<"the normal would be "<<vertex_normal.transpose()<<endl;
+                cout<<"but we are testing "<<(-1)* tensionForcePerVert.row(i)<<endl;
+                // OR WE DO tensionForcePerVert.row(vertices_of_interest_[i]);
+                vertex_normal =(-1)* tensionForcePerVert.row(i);
                 Eigen::Vector3d vCurr = V_.row(vertices_of_interest_[i]);
                 GRBQuadExpr b1=0;
                 GRBQuadExpr b2 = 0;
@@ -409,6 +461,8 @@ const std::vector<double>& getBoundaryParams() const {
     // Precomputed data
     std::vector<Eigen::Vector3d> boundary_points_;  // Points on the boundary loop
     Eigen::MatrixXd N_;                             // Vertex normals
+    Eigen::MatrixXd restLengths_;                  // Rest lengths of edges
+    Eigen::MatrixXd tensionForcePerVert;         // Tension force per vertex
 
     // Results
     std::vector<double> boundary_params_;                     // s values for boundary points

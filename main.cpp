@@ -136,7 +136,7 @@ int fixMode = 1;
 
 MembraneSolver<ScalarType>::MembraneParam MParam;
 MembraneSolver<ScalarType>::MembraneOutput MOut;
-
+MatrixXd devRestLengths; // for getRestLengths
 //std::vector<int> FixedTenso;
 //std::vector<Geo::Point3<ScalarType>> SolvedPos;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsSolved;
@@ -757,6 +757,7 @@ bool MakeDevelopable() {
       devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
       patches2DV, patches2DF, devel_maxAllowed_AverageStretch,
       devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
+  devRestLengths = testPBD.getRestLengths();
   // then update the 3D
   std::vector<std::vector<int>> SolvedFaces;
   EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D, 
@@ -1006,7 +1007,7 @@ void SetToolBar() {
              << vertices_of_interest.size() << endl;
         // Create optimizer
         BoundaryNormalOptimization optimizer(ropesV, ropesF,
-                                             vertices_of_interest, 4, 3, .001);
+                                             vertices_of_interest, devRestLengths,4, 3, .001);
         cout << "created the optimizer" << endl;
         // Solve the optimization problem
         double normAlignWeight = 10;
