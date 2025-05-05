@@ -53,6 +53,7 @@
 // #include "tenso_structures/fast_linear_tenso.h"
 #include "tenso_structures/membrane_solver.h"
 
+#include <mesh_create.h>
 #include <mesh_subdivide.h>
 #include <outline_packer.h>
 #include <triangular_remesh.h>
@@ -128,7 +129,7 @@ std::vector<int> BoundaryVerts;
 // ScalarType initial_feature_angle = 45;
 // ScalarType old_initial_feature_angle = 0;
 
-//bool processForTracing = false;
+// bool processForTracing = false;
 
 // MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign(VertPos, Connectivity);
 
@@ -137,8 +138,8 @@ int fixMode = 1;
 MembraneSolver<ScalarType>::MembraneParam MParam;
 MembraneSolver<ScalarType>::MembraneOutput MOut;
 MatrixXd devRestLengths; // for getRestLengths
-//std::vector<int> FixedTenso;
-//std::vector<Geo::Point3<ScalarType>> SolvedPos;
+// std::vector<int> FixedTenso;
+// std::vector<Geo::Point3<ScalarType>> SolvedPos;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsSolved;
 std::vector<Geo::Point3<ScalarType>> VertNormalsSolved;
 // tracing graph
@@ -175,6 +176,108 @@ Geo::PatchDecomposer<ScalarType> PDeco(PatchM, PathSampl, VertCurv, FaceCurv);
 // MatrixXi F;
 // MatrixXd nonTensileV;
 // MatrixXi nonTensileF;
+
+// Other Meshes
+std::vector<Geo::Point3<ScalarType>> GroundPos;
+std::vector<std::vector<int>> GroundFaces;
+std::vector<Geo::Point3<ScalarType>> FaceNormalsGround;
+std::vector<Geo::Point3<ScalarType>> VertNormalsGround;
+std::vector<std::vector<int>> NextFGround, NextEGround;
+
+std::vector<Geo::Point3<ScalarType>> RopedPos;
+std::vector<std::vector<int>> RopeFaces;
+std::vector<Geo::Point3<ScalarType>> FaceNormalsRope;
+std::vector<Geo::Point3<ScalarType>> VertNormalsRope;
+
+std::vector<Geo::Point3<ScalarType>> LampPos;
+std::vector<std::vector<int>> LampFaces;
+std::vector<Geo::Point3<ScalarType>> FaceNormalsLamp;
+std::vector<Geo::Point3<ScalarType>> VertNormalsLamp;
+
+std::vector<Geo::Point3<ScalarType>> AnchorPos;
+std::vector<std::vector<int>> AnchorFaces;
+std::vector<Geo::Point3<ScalarType>> FaceNormalsAnchor;
+std::vector<Geo::Point3<ScalarType>> VertNormalsAnchor;
+
+void InitAnchMesh() {
+  AnchorPos.clear();
+  AnchorFaces.clear();
+  ScalarType sizeAnch = MeshBox.Diag() * 0.01;
+
+  for (size_t i = 0; i < MOut.FixedTenso.size(); i++) {
+    int IndexFix = MOut.FixedTenso[i];
+    Geo::Point3<ScalarType> CurrAnchPos = MOut.SolvedPos[IndexFix];
+
+    std::vector<Geo::Point3<ScalarType>> AncPos;
+    std::vector<std::vector<int>> AncConn;
+    Geo::MeshCreate<ScalarType>::Icosahedron(AncPos, AncConn, CurrAnchPos, sizeAnch);
+    AppendMesh<ScalarType>(AnchorPos, AnchorFaces, AncPos, AncConn);
+  }
+
+  ComputeNormals(AnchorPos, AnchorFaces, FaceNormalsAnchor, VertNormalsAnchor);
+}
+
+void InitGroundMesh() {
+  ScalarType Xmin = MeshBox.Min.X;
+  ScalarType Ymin = MeshBox.Min.Y;
+  ScalarType Zmin = MeshBox.Min.Z;
+  ScalarType Xmax = MeshBox.Max.X;
+  ScalarType Ymax = MeshBox.Max.Y;
+  ScalarType Zmax = MeshBox.Max.Z;
+
+  Geo::Point3<ScalarType> P0(Xmin, Ymin, Zmin);
+  Geo::Point3<ScalarType> P1(Xmax, Ymin, Zmin);
+  Geo::Point3<ScalarType> P2(Xmax, Ymax, Zmin);
+  Geo::Point3<ScalarType> P3(Xmin, Ymax, Zmin);
+
+  Geo::Point3<ScalarType> MinCenter = MeshBox.Center();
+  MinCenter.Z = Zmin;
+  P0 = MinCenter + (P0 - MinCenter) * 1.5;
+  P1 = MinCenter + (P1 - MinCenter) * 1.5;
+  P2 = MinCenter + (P2 - MinCenter) * 1.5;
+  P3 = MinCenter + (P3 - MinCenter) * 1.5;
+
+  Geo::MeshCreate<ScalarType>::Square(GroundPos, GroundFaces, P0, P1, P2, P3);
+
+  ComputeNormals(GroundPos, GroundFaces, FaceNormalsGround, VertNormalsGround);
+
+  Geo::getFFAdjacency(GroundFaces, NextFGround, NextEGround);
+}
+
+void InitRopeMesh() {
+  ScalarType sizeRope = MeshBox.Diag() * 0.003;
+  ScalarType sizeLamp = MeshBox.Diag() * 0.006;
+
+  RopedPos.clear();
+  RopeFaces.clear();
+
+  for (size_t i = 0; i < ropeVert.size() / 2; i++) {
+    std::vector<Geo::Point3<ScalarType>> CylPos;
+    std::vector<std::vector<int>> CylConnectivity;
+
+    Geo::MeshCreate<ScalarType>::OrientedCylinder(
+        CylPos, CylConnectivity, 12, 12, ropeVert[i * 2], ropeVert[i * 2 + 1],
+        sizeRope, true);
+
+    AppendMesh<ScalarType>(RopedPos, RopeFaces, CylPos, CylConnectivity);
+  }
+  ComputeNormals(RopedPos, RopeFaces, FaceNormalsRope, VertNormalsRope);
+
+  LampPos.clear();
+  LampFaces.clear();
+  ScalarType Zmin = MeshBox.Min.Z;
+  for (size_t i = 0; i < lampPostVert.size() / 2; i++) {
+    std::vector<Geo::Point3<ScalarType>> CylPos;
+    std::vector<std::vector<int>> CylConnectivity;
+    lampPostVert[i * 2].Z = Zmin;
+    Geo::MeshCreate<ScalarType>::OrientedCylinder(
+        CylPos, CylConnectivity, 12, 12, lampPostVert[i * 2],
+        lampPostVert[i * 2 + 1], sizeRope, true);
+
+    AppendMesh<ScalarType>(LampPos, LampFaces, CylPos, CylConnectivity);
+  }
+  ComputeNormals(LampPos, LampFaces, FaceNormalsLamp, VertNormalsLamp);
+}
 
 void InitFieldByCurvature() {
   SParam.FixedCross.clear();
@@ -368,7 +471,7 @@ void BatchDecompose() {
   PatchM.GetAllSideGlobalEdges(Boundary);
   PatchM.GetAllCorners(BoundaryVerts);
 
-  //UpdatePathFromDecomposer();
+  // UpdatePathFromDecomposer();
   showBoundaries = true;
   has_patch = true;
 }
@@ -456,6 +559,7 @@ bool LoadMesh(const std::string &path) {
     AvEdge = AvgEdgeLen(VertPos, Connectivity);
     VertPos0 = VertPos;
     Connectivity0 = Connectivity;
+    InitGroundMesh();
     // DesambiguateSamePosVertices(VertPos,Connectivity,0.0001);
     return true;
     // std::cout<<"FNorm 0 "<<FaceNormals.size()<<std::endl;
@@ -695,20 +799,21 @@ void GetFixedVert(std::vector<int> &FixedV) {
   }
 }
 
-// void UpdateSolveSetup(MinimalSurfaceSolverCurvAligned<ScalarType> &MinAlign) {
+// void UpdateSolveSetup(MinimalSurfaceSolverCurvAligned<ScalarType> &MinAlign)
+// {
 //   MinAlign.MinSolutionGap = SolutionGap;
 //   MinAlign.TimeLimit = TimeLimit;
 
 //   switch (SubSampleM) {
 //   case 0:
-//     MinAlign.SMode = MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval;
-//     break;
+//     MinAlign.SMode =
+//     MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval; break;
 //   case 1:
-//     MinAlign.SMode = MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic;
-//     break;
+//     MinAlign.SMode =
+//     MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic; break;
 //   case 2:
-//     MinAlign.SMode = MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced;
-//     break;
+//     MinAlign.SMode =
+//     MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced; break;
 //   default:
 //     assert(0); // Catch unexpected values
 //     break;
@@ -721,7 +826,7 @@ void GetFixedVert(std::vector<int> &FixedV) {
 
 //   MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
 //                                          BoundaryVerts, MParam, MOut);
-  
+
 // }
 
 int devel_num_ite = 100;
@@ -738,13 +843,8 @@ bool MakeDevelopable() {
     return false;
   }
 
-  PBD testPBD(MOut.V, MOut.F, 
-              MOut.boundarySet, 
-              MOut.anchorVert, 
-              MOut.subV, 
-              MOut.subF, 
-              MOut.nonTensileV,
-              MOut.nonTensileF);
+  PBD testPBD(MOut.V, MOut.F, MOut.boundarySet, MOut.anchorVert, MOut.subV,
+              MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
 
   // testPBD.Solve(50, 5);
   vector<MatrixXd> patches2DV;
@@ -760,9 +860,8 @@ bool MakeDevelopable() {
   devRestLengths = testPBD.getRestLengths();
   // then update the 3D
   std::vector<std::vector<int>> SolvedFaces;
-  EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D, 
-                                             MOut.SolvedPos,
-                                             SolvedFaces);
+  EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D,
+                                             MOut.SolvedPos, SolvedFaces);
 
   assert(patches2DV.size() == patches2DF.size());
 
@@ -942,12 +1041,12 @@ void SetToolBar() {
                          ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderInt("Max Anchor", &MParam.MaxAnchor, 20, 100, "%d",
                          ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100, "%f",
-                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100,
+                           "%f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderFloat("Distortion weight", &MParam.DistW, 0.1, 200, "%f",
                            ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1, "%f",
-                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1,
+                           "%f", ImGuiSliderFlags_AlwaysClamp);
         // MinAlign.SmoothVal = val_s;
       }
       ImGui::Unindent();
@@ -957,9 +1056,11 @@ void SetToolBar() {
         // SolveTenso(MParam.do_remesh, MParam.useQuadConstr);
         showSolved = true;
         has_tenso = true;
-        ComputeNormals(MOut.SolvedPos, Connectivity, 
-                       FaceNormalsSolved,
+        showCross = false;
+        showSing = false;
+        ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
                        VertNormalsSolved);
+        InitAnchMesh();
       }
     }
   }
@@ -980,6 +1081,7 @@ void SetToolBar() {
     if (has_tenso)
       if (ImGui::Button("Make Developable")) {
         MakeDevelopable();
+        InitAnchMesh();
       }
   }
 
@@ -991,8 +1093,7 @@ void SetToolBar() {
         // later take the developable solved mesh
         MatrixXd ropesV;
         MatrixXi ropesF;
-        EigenInterface<ScalarType>::GetTriMeshData(MOut.SolvedPos, 
-                                                   Connectivity,
+        EigenInterface<ScalarType>::GetTriMeshData(MOut.SolvedPos, Connectivity,
                                                    ropesF, ropesV);
         cout << "got all the data for ropes computation " << ropesV.rows()
              << " vertices and " << ropesF.rows() << " faces " << endl;
@@ -1000,14 +1101,15 @@ void SetToolBar() {
         // Vertices of interest
         // these seem to be wrong indices, they are from the downsampled mesh!!
         // todo!
-        std::vector<int> vertices_of_interest = MOut.FixedTenso; // = MinAlign.getAnchorVec();
+        std::vector<int> vertices_of_interest =
+            MOut.FixedTenso; // = MinAlign.getAnchorVec();
 
         cout << "read the object done " << ropesV.rows() << " vertices and "
              << ropesF.rows() << " faces and vert of interest "
              << vertices_of_interest.size() << endl;
         // Create optimizer
-        BoundaryNormalOptimization optimizer(ropesV, ropesF,
-                                             vertices_of_interest, devRestLengths,4, 3, .001);
+        BoundaryNormalOptimization optimizer(
+            ropesV, ropesF, vertices_of_interest, devRestLengths, 4, 3, .001);
         cout << "created the optimizer" << endl;
         // Solve the optimization problem
         double normAlignWeight = 10;
@@ -1024,17 +1126,16 @@ void SetToolBar() {
           showRopes = true;
           showMesh = false;
           cout << "finished printing, now computing normals" << endl;
-          EigenInterface<ScalarType>::GetTriMeshData(ropesF, ropesV, 
-                                                     MOut.SolvedPos,
-                                                     Connectivity);
+          EigenInterface<ScalarType>::GetTriMeshData(
+              ropesF, ropesV, MOut.SolvedPos, Connectivity);
 
-          ComputeNormals(MOut.SolvedPos, Connectivity, 
-                         FaceNormalsSolved,
+          ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
                          VertNormalsSolved);
           cout << "finished computing normals" << endl;
           //                std::vector<std::vector<int>> &Faces
           //                SolvedPos
           //                showSolved = true;
+          InitRopeMesh();
         } else {
           std::cerr << "Optimization failed." << std::endl;
         }
@@ -1210,6 +1311,16 @@ void GLDrawMesh() {
   glPushAttrib(GL_ALL_ATTRIB_BITS);
   glLineWidth(line_thick);
 
+  // DRAW THE GROUND
+  GLDraw::glColor(Geo::Point3<ScalarType>(0.88, 1.0, 1.0));
+  GLDraw::DrawSurfaceMesh<ScalarType>(GroundPos, GroundFaces, FaceNormalsGround,
+                                      VertNormalsGround, true, false, true,
+                                      false);
+  GLDraw::GLDrawBorders<ScalarType>(GroundPos, GroundFaces, NextFGround,
+                                    (ScalarType)10);
+
+  GLDraw::glColor(Geo::Point3<ScalarType>(1, 0.9, 0.55));
+
   // DRAW THE BORDERS
   int sizeBordInput = 5;
   int sizeBoundariesInput = 15;
@@ -1238,9 +1349,15 @@ void GLDrawMesh() {
     // GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Features, sizeBordDef,
     //                                 Geo::Point3<ScalarType>(0, 0, 1));
 
-    GLDraw::DrawVertices(MOut.SolvedPos, MOut.FixedTenso,
-                         Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
-
+    // GLDraw::DrawVertices(MOut.SolvedPos, MOut.FixedTenso,
+    //                      Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
+    
+    GLDraw::glColor(Geo::Point3<ScalarType>(0.94, 0.5, 0.5));
+    GLDraw::DrawSurfaceMesh<ScalarType>(AnchorPos, AnchorFaces, 
+                                        FaceNormalsAnchor,
+                                        VertNormalsAnchor, true, false, true,
+                                        false);
+ 
     GLDraw::GLDrawEdges<ScalarType>(MOut.SolvedPos, Boundary, sizeBordDef,
                                     Geo::Point3<ScalarType>(0, 1, 0));
 
@@ -1278,14 +1395,26 @@ void GLDrawMesh() {
   }
 
   if (showRopes) {
-    GLDraw::GLDrawEdges<ScalarType>(ropeVert, ropeEdge, sizeBoundariesInput / 4,
-                                    Geo::Point3<ScalarType>(0, 0, 1));
-    GLDraw::GLDrawEdges<ScalarType>(lampPostVert, lampPostEdge,
-                                    sizeBoundariesInput,
-                                    Geo::Point3<ScalarType>(0, 0, 1));
-    GLDraw::DrawSurfaceMesh<ScalarType>(MOut.SolvedPos, Connectivity,
-                                        FaceNormalsSolved, VertNormalsSolved,
-                                        DrawSurface, wire, smoothshade, false);
+    // DRAW THE ROPES
+    GLDraw::glColor(Geo::Point3<ScalarType>(0.94, 0.9, 0.54));
+    GLDraw::DrawSurfaceMesh<ScalarType>(RopedPos, RopeFaces, FaceNormalsRope,
+                                        VertNormalsRope, true, false, true,
+                                        false);
+    // DRAW THE LAMP
+    GLDraw::glColor(Geo::Point3<ScalarType>(0.5, 1.0, 0.83));
+    GLDraw::DrawSurfaceMesh<ScalarType>(LampPos, LampFaces, FaceNormalsLamp,
+                                        VertNormalsLamp, true, false, true,
+                                        false);
+    // GLDraw::GLDrawEdges<ScalarType>(ropeVert, ropeEdge, sizeBoundariesInput /
+    // 4,
+    //                                 Geo::Point3<ScalarType>(0, 0, 1));
+    // GLDraw::GLDrawEdges<ScalarType>(lampPostVert, lampPostEdge,
+    //                                 sizeBoundariesInput,
+    //                                 Geo::Point3<ScalarType>(0, 0, 1));
+    // GLDraw::DrawSurfaceMesh<ScalarType>(MOut.SolvedPos, Connectivity,
+    //                                     FaceNormalsSolved, VertNormalsSolved,
+    //                                     DrawSurface, wire, smoothshade,
+    //                                     false);
   }
   glPopAttrib();
   //}
@@ -1302,6 +1431,8 @@ void GLDrawMesh() {
 }
 
 int main(int argc, char *argv[]) {
+
+
   if (argc < 2) {
     std::cout << "You should pass at least a mesh" << std::endl;
     exit(0);
