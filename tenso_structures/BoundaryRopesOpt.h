@@ -84,8 +84,6 @@ public:
         for(int i = 0; i < vertices_of_interest_.size(); i++){
             int v = vertices_of_interest_[i];
             Eigen::Vector3d force = Eigen::Vector3d::Zero();
-            cout<<"vertex of interest "<<v<<endl;
-            cout<<"size of adj list "<<vertexFaceAdjecencyList[v].size()<<endl;
             for(int j = 0; j < vertexFaceAdjecencyList[v].size(); j++){
                 int f = vertexFaceAdjecencyList[v][j];
 
@@ -118,7 +116,10 @@ public:
             force += gravity;
             tensionForcePerVert.row(i) = force;
         }
-        cout<<tensionForcePerVert<<endl<<"********* testing tension force per vertex *********"<<endl;
+
+        // precompute the heights for each vertex boundary poiunt pair
+        minHeightsPerVertPerPole = computeAllMinHeights();
+//        cout<<"minHeightsPerVertPerPole: "<<minHeightsPerVertPerPole<<endl<<"**************************"<<endl;
     }
 
     // Compute a point on the boundary based on parameter s ∈ [0,1]
@@ -128,6 +129,61 @@ public:
         boundary_pos[2] = h; // Set the height to h
         return boundary_pos;
     }
+
+    double computeMinHeight(const Eigen::Vector3d& vertPos, const Eigen::Vector3d& polePos,
+                            const igl::AABB<Eigen::MatrixXd, 3>& tree, double h_min = 0.01, double h_max = 100.0,
+                            double epsilon = 1e-4) {
+
+        double low = h_min, high = h_max, best = h_max;
+
+        while ((high - low) > epsilon) {
+            double mid = 0.5 * (low + high);
+            Eigen::Vector3d pole_point(polePos(0), polePos(1), mid);
+
+            Eigen::RowVector3d source = vertPos.transpose();
+            Eigen::RowVector3d target = pole_point.transpose();
+            Eigen::RowVector3d dir = target - source;
+
+            // Check for intersection using libigl::ray_mesh_intersect
+            Eigen::Vector3d d = dir.normalized();
+//            double t;
+//            int fid;
+//            Eigen::Vector3d bary;
+            igl::Hit hit;
+            bool found = tree.intersect_ray(V_, F_, source, d, 1e-6, hit);
+
+            // Check if the intersection lies within the segment [0, 1]
+            if (found && hit.t < dir.norm()) {
+                low = mid;  // too low, intersected
+            } else {
+                best = mid; // valid height, try smaller
+                high = mid;
+            }
+        }
+
+        return best;
+    }
+
+    Eigen::MatrixXd computeAllMinHeights(){
+        igl::AABB<Eigen::MatrixXd, 3> tree;
+        tree.init(V_, F_);
+        int vert = vertices_of_interest_.size();
+        int poles = boundary_points_.size();
+        Eigen::MatrixXd minHeightsPerVertPerPole_ = Eigen::MatrixXd::Zero(vert, poles);
+        for (int i = 0; i < vert; i++){
+            Eigen::Vector3d vertPos = V_.row(vertices_of_interest_[i]);
+            for (int j = 0; j < poles; j++){
+                Eigen::Vector3d polePos = boundary_points_[j];
+                minHeightsPerVertPerPole_(i, j) = computeMinHeight(vertPos,polePos, tree);
+
+
+            }
+        }
+        return minHeightsPerVertPerPole_;
+
+    }
+
+
 
     bool solve(double normAlignWeight, double connection_penalty,  double maxHeight ) {
         // todo add how much we add a force, to get closer to equilibrium
@@ -188,7 +244,7 @@ public:
 
             // Create variables and constraints
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
-                double lowerBound = V_(vertices_of_interest_[i], 2)+0.5;
+                double lowerBound = 0;//V_(vertices_of_interest_[i], 2);
                 for (int j = 0; j < max_boundary_points_; j++) {
                     // Height variable for this connection
                     h_vars[i].push_back(model.addVar(lowerBound, maxHeight, 0.0, GRB_CONTINUOUS,
@@ -197,6 +253,17 @@ public:
                     // Binary variable indicating if this connection is used
                     use_connection[i].push_back(model.addVar(0.0, 1.5, 0.0, GRB_CONTINUOUS,//GRB_BINARY,
                                                              "use_" + std::to_string(i) + "_" + std::to_string(j)));
+                }
+            }
+
+            // gen constraint that we have at least the computed value
+            for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
+                for (int j = 0; j < max_boundary_points_; j++) {
+                    for(int k = 0 ; k<maxVal; k++){
+                        double minH = minHeightsPerVertPerPole(i, k);
+                        // Add constraint that h_vars[i][j] is less than the maximum height
+                        model.addGenConstrIndicator(s_index_indicators[j][k], 1, h_vars[i][j] >= minH, "max_height_" + std::to_string(i) + "_" + std::to_string(j));
+                    }
                 }
             }
 
@@ -463,6 +530,7 @@ const std::vector<double>& getBoundaryParams() const {
     Eigen::MatrixXd N_;                             // Vertex normals
     Eigen::MatrixXd restLengths_;                  // Rest lengths of edges
     Eigen::MatrixXd tensionForcePerVert;         // Tension force per vertex
+    Eigen::MatrixXd minHeightsPerVertPerPole;
 
     // Results
     std::vector<double> boundary_params_;                     // s values for boundary points
