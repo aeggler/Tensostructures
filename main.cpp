@@ -375,12 +375,12 @@ void SaveTensoStructure() {
   // SplitByFFConnectedComponenent<ScalarType>(VertPosSplit, ConnectivitySplit,
   //                                           SubMeshesV, SubMeshesF);
 
- 
-  assert(PatchesUV.size()==Patches3D.size());
-  assert(PatchesUV.size()==PatchesConnectivity.size());
+  assert(PatchesUV.size() == Patches3D.size());
+  assert(PatchesUV.size() == PatchesConnectivity.size());
   for (size_t i = 0; i < PatchesUV.size(); i++) {
 
-    std::string PathTenso_3D = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+    std::string PathTenso_3D =
+        folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
     PathTenso_3D += std::to_string(i) + std::string("_tens3D.obj");
     std::cout << "Saving Field on file " << PathTenso_3D.c_str() << std::endl;
     bool Saved = WriteOBJ(PathTenso_3D, Patches3D[i], PatchesConnectivity[i]);
@@ -390,7 +390,8 @@ void SaveTensoStructure() {
       exit(0);
     }
 
-    std::string PathTenso_UV = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+    std::string PathTenso_UV =
+        folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
     PathTenso_UV += std::to_string(i) + std::string("_tensUV.obj");
     std::cout << "Saving Field on file " << PathTenso_UV.c_str() << std::endl;
     Saved = WriteOBJ(PathTenso_UV, PatchesUV[i], PatchesConnectivity[i]);
@@ -404,7 +405,8 @@ void SaveTensoStructure() {
 
 void SaveScenario() {
   assert(!PathMesh.empty());
-  std::string PathGround = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  std::string PathGround =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathGround += std::string("_ground.obj");
   bool Saved = WriteOBJ(PathGround, GroundPos, GroundFaces);
   if (!Saved) {
@@ -412,7 +414,8 @@ void SaveScenario() {
     exit(0);
   }
 
-  std::string PathLamp = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  std::string PathLamp =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathLamp += std::string("_lamp.obj");
   Saved = WriteOBJ(PathLamp, LampPos, LampFaces);
   if (!Saved) {
@@ -420,7 +423,8 @@ void SaveScenario() {
     exit(0);
   }
 
-  std::string PathRope = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  std::string PathRope =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathRope += std::string("_rope.obj");
   Saved = WriteOBJ(PathRope, RopedPos, RopeFaces);
   if (!Saved) {
@@ -428,7 +432,8 @@ void SaveScenario() {
     exit(0);
   }
 
-  std::string PathAnchor =folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  std::string PathAnchor =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathAnchor += std::string("_anchor.obj");
   Saved = WriteOBJ(PathAnchor, AnchorPos, AnchorFaces);
   if (!Saved) {
@@ -445,12 +450,12 @@ void SaveSVG() {
   SvgExporter<ScalarType>::SVGParameters Param;
   Param.out_file = PathSVG;
 
-  Param.border_size = TriMeshBoxUV.Diag()*0.05;
-  Param.border_sheet =  TriMeshBoxUV.Diag()*0.1;
-  Param.text_size =  TriMeshBoxUV.Diag()*0.025;
-  Param.text_dist = TriMeshBoxUV.Diag()*0.0125;
-  Param.strokeCut = TriMeshBoxUV.Diag()*0.005;
-  Param.strokeIntern = TriMeshBoxUV.Diag()*0.005;
+  Param.border_size = TriMeshBoxUV.Diag() * 0.05;
+  Param.border_sheet = TriMeshBoxUV.Diag() * 0.1;
+  Param.text_size = TriMeshBoxUV.Diag() * 0.025;
+  Param.text_dist = TriMeshBoxUV.Diag() * 0.0125;
+  Param.strokeCut = TriMeshBoxUV.Diag() * 0.005;
+  Param.strokeIntern = TriMeshBoxUV.Diag() * 0.005;
   Param.add_calibration_quad = true;
   Param.rearrange = true;
   Param.add_ruling_lines = false;
@@ -531,9 +536,11 @@ void InitGraph() {
 
 bool match_sing_cond = true;
 bool single_sing_cond = true;
-
+bool tenso_condition = true;
 int MinSides = 3;
 int MaxSides = 6;
+
+TensostructuresCondition TCond(VertPos, MOut.SolvedPos, Connectivity, MParam);
 
 void InitConditions() {
   PDeco.ClearConditions();
@@ -551,6 +558,13 @@ void InitConditions() {
 
   if ((MinSides > 0) || (MaxSides > 0)) {
     PDeco.AddCondition(new Geo::NumSidesCondition<ScalarType>());
+  }
+
+  if (tenso_condition) {
+    ScalarType MaxDistance = MeshBox.Diag() * 0.01;
+    ScalarType MaxDistortion = 0.1;
+    TCond.Init(MaxDistance, MaxDistortion);
+    PDeco.AddCondition(&TCond);
   }
 }
 
@@ -993,8 +1007,9 @@ double devel_maxAllowed_DistanceFromPosition = 5.0;
 //   // //        testPBD.get2DPatches(patchesV, patchesF);
 //   bool passedCondition = testPBD.Solve(
 //       devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
-//       patches2DV, patches2DF,patches3DV, patches3DF, devel_maxAllowed_AverageStretch,
-//       devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
+//       patches2DV, patches2DF,patches3DV, patches3DF,
+//       devel_maxAllowed_AverageStretch, devel_maxAllowed_Stretch,
+//       devel_maxAllowed_DistanceFromPosition);
 //   devRestLengths = testPBD.getRestLengths();
 //   // then update the 3D
 //   std::vector<std::vector<int>> SolvedFaces;
@@ -1014,7 +1029,7 @@ double devel_maxAllowed_DistanceFromPosition = 5.0;
 //   AssembledPatches_Split3D.clear();
 //   AssembledPatches_Connectivity.clear();
 // // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
-  
+
 //   int NumPatches=patches2DV.size();
 //   PatchesUV.resize(patches2DV.size());
 //   Patches3D.resize(patches2DV.size());
@@ -1022,19 +1037,20 @@ double devel_maxAllowed_DistanceFromPosition = 5.0;
 
 //   for (size_t i = 0; i < patches2DV.size(); i++) {
 //     EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i], patches2DV[i],
-//                                                PatchesUV[i], PatchesConnectivity[i]);
+//                                                PatchesUV[i],
+//                                                PatchesConnectivity[i]);
 
-//     AppendMesh<ScalarType>(AssembledPatches_SplitUV, AssembledPatches_Connectivity, 
+//     AppendMesh<ScalarType>(AssembledPatches_SplitUV,
+//     AssembledPatches_Connectivity,
 //                           PatchesUV[i], PatchesConnectivity[i]);
 //   }
 
 //   TriMeshBoxUV.Init(AssembledPatches_SplitUV);
 
 //   Geo::OutlinePacker<ScalarType> OPack;
-//   OPack.Pack(AssembledPatches_SplitUV, 
-//              AssembledPatches_Connectivity, 
+//   OPack.Pack(AssembledPatches_SplitUV,
+//              AssembledPatches_Connectivity,
 //              TriMeshBoxUV.Diag() / 100);
-
 
 //   Geo::getFFAdjacency(AssembledPatches_Connectivity, NextFSplit, NextESplit);
 //   // WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
@@ -1101,9 +1117,7 @@ bool MakeDevelopable() {
                            PatchesConnectivity[i]);
 
     EigenInterface<ScalarType>::GetTriMeshData(
-        patches3DF[i], patches3DV[i], 
-        Patches3D[i], 
-        PatchesConnectivity[i]);
+        patches3DF[i], patches3DV[i], Patches3D[i], PatchesConnectivity[i]);
 
     AssembledPatches_Split3D.insert(AssembledPatches_Split3D.end(),
                                     Patches3D[i].begin(), Patches3D[i].end());
@@ -1215,6 +1229,57 @@ void SetToolBar() {
       MinSides = std::max(MinSides, 2);
       MinSides = std::min(MinSides, 3);
       MaxSides = std::max(MaxSides, 5);
+      ImGui::Checkbox("Tenso Condition", &tenso_condition);
+      if (tenso_condition) {
+        if (ImGui::CollapsingHeader("Parameters")) {
+          if (ImGui::RadioButton("Fix None", fixMode == 0))
+            fixMode = 0;
+          if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
+            fixMode = 1;
+
+          ImGui::SliderFloat("Solution GAP", &MParam.SolutionGap, 0, 0.5,
+                             "%1.2f", ImGuiSliderFlags_AlwaysClamp);
+
+          // ImGui::SliderInt("Time Limit", &TimeLimit, 100, 500, "%d",
+          //                  ImGuiSliderFlags_AlwaysClamp);
+
+          // static const char *itemsSSMode[] = {"Interval", "Logaritmic",
+          // "Balanced"};
+
+          // ImGui::Combo("SubSample Mode", &SubSampleM, itemsSSMode,
+          //              IM_ARRAYSIZE(itemsSSMode));
+
+          ImGui::InputInt("SubSample Ratio", &MParam.SubSampleRatio);
+
+          MParam.SubSampleRatio = std::max(MParam.SubSampleRatio, -1);
+          MParam.SubSampleRatio = std::min(MParam.SubSampleRatio, 4);
+
+          ImGui::InputInt("Remesh faces", &MParam.TargeFaces);
+          MParam.TargeFaces = std::min(MParam.TargeFaces, 1000);
+          MParam.TargeFaces = std::max(MParam.TargeFaces, 100);
+          ImGui::Checkbox("Do Remesh", &MParam.do_remesh);
+          ImGui::Checkbox("Use Quad Constr", &MParam.useQuadConstr);
+          //ImGui::Indent();
+          // if (ImGui::CollapsingHeader("Advanced Parameters")) {
+
+          ImGui::SliderFloat("Smoothing val", &MParam.SmoothVal, 1, 25, "%f",
+                             ImGuiSliderFlags_AlwaysClamp);
+          //            int MinAnchor_,int MaxAnchor_ ,double DistW_,double
+          //            UseAnchorW_
+          ImGui::SliderInt("Min Anchor", &MParam.MinAnchor, 0, 10, "%d",
+                           ImGuiSliderFlags_AlwaysClamp);
+          ImGui::SliderInt("Max Anchor", &MParam.MaxAnchor, 20, 100, "%d",
+                           ImGuiSliderFlags_AlwaysClamp);
+          ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100,
+                             "%f", ImGuiSliderFlags_AlwaysClamp);
+          ImGui::SliderFloat("Distortion weight", &MParam.DistW, 0.1, 200, "%f",
+                             ImGuiSliderFlags_AlwaysClamp);
+          ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1,
+                             "%f", ImGuiSliderFlags_AlwaysClamp);
+          // MinAlign.SmoothVal = val_s;
+          //}
+        }
+      }
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
       }
@@ -1242,53 +1307,7 @@ void SetToolBar() {
   if (has_patch) {
     if (ImGui::CollapsingHeader("TensoStructure")) {
 
-      if (ImGui::RadioButton("Fix None", fixMode == 0))
-        fixMode = 0;
-      if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
-        fixMode = 1;
-
-      ImGui::SliderFloat("Solution GAP", &MParam.SolutionGap, 0, 0.5, "%1.2f",
-                         ImGuiSliderFlags_AlwaysClamp);
-
-      // ImGui::SliderInt("Time Limit", &TimeLimit, 100, 500, "%d",
-      //                  ImGuiSliderFlags_AlwaysClamp);
-
-      // static const char *itemsSSMode[] = {"Interval", "Logaritmic",
-      // "Balanced"};
-
-      // ImGui::Combo("SubSample Mode", &SubSampleM, itemsSSMode,
-      //              IM_ARRAYSIZE(itemsSSMode));
-
-      ImGui::InputInt("SubSample Ratio", &MParam.SubSampleRatio);
-
-      MParam.SubSampleRatio = std::max(MParam.SubSampleRatio, -1);
-      MParam.SubSampleRatio = std::min(MParam.SubSampleRatio, 4);
-
-      ImGui::InputInt("Remesh faces", &MParam.TargeFaces);
-      MParam.TargeFaces = std::min(MParam.TargeFaces, 1000);
-      MParam.TargeFaces = std::max(MParam.TargeFaces, 100);
-      ImGui::Checkbox("Do Remesh", &MParam.do_remesh);
-      ImGui::Checkbox("Use Quad Constr", &MParam.useQuadConstr);
-      ImGui::Indent();
-      if (ImGui::CollapsingHeader("Advanced Parameters")) {
-
-        ImGui::SliderFloat("Smoothing val", &MParam.SmoothVal, 1, 25, "%f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        //            int MinAnchor_,int MaxAnchor_ ,double DistW_,double
-        //            UseAnchorW_
-        ImGui::SliderInt("Min Anchor", &MParam.MinAnchor, 0, 10, "%d",
-                         ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderInt("Max Anchor", &MParam.MaxAnchor, 20, 100, "%d",
-                         ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100,
-                           "%f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Distortion weight", &MParam.DistW, 0.1, 200, "%f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1,
-                           "%f", ImGuiSliderFlags_AlwaysClamp);
-        // MinAlign.SmoothVal = val_s;
-      }
-      ImGui::Unindent();
+      //ImGui::Unindent();
       if (ImGui::Button("Tenso Position")) {
         MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
                                                BoundaryVerts, MParam, MOut);
@@ -1326,16 +1345,14 @@ void SetToolBar() {
 
   ImGui::Separator();
   if (ImGui::CollapsingHeader("Create Ropes")) {
-      ImGui::InputDouble("Max Poles", &MaxPoles, 0.0,
-                         0.0, "%.3f");
-      ImGui::InputDouble("Max connectionforce per Vert ", &maxConnections, 0.0,
-                         0.0, "%.3f");
-      ImGui::InputDouble("Connection Penalty", &connectionPenalty, 0.0,
-                         0.0, "%.3f");
-      ImGui::InputDouble("Max Height", &maxHeight, 0.0,
-                         0.0, "%.3f");
-      ImGui::InputDouble("Max Force Per Rope", &maxForcePerRope, 0.0,
-                                                         0.0, "%.3f");
+    ImGui::InputDouble("Max Poles", &MaxPoles, 0.0, 0.0, "%.3f");
+    ImGui::InputDouble("Max connectionforce per Vert ", &maxConnections, 0.0,
+                       0.0, "%.3f");
+    ImGui::InputDouble("Connection Penalty", &connectionPenalty, 0.0, 0.0,
+                       "%.3f");
+    ImGui::InputDouble("Max Height", &maxHeight, 0.0, 0.0, "%.3f");
+    ImGui::InputDouble("Max Force Per Rope", &maxForcePerRope, 0.0, 0.0,
+                       "%.3f");
 
     if (ImGui::Button("start computation of ropes  ")) {
       if (has_tenso) {
@@ -1350,16 +1367,18 @@ void SetToolBar() {
             MOut.FixedTenso; // = MinAlign.getAnchorVec();
 
         BoundaryNormalOptimization optimizer(
-            ropesV, ropesF, vertices_of_interest, devRestLengths, static_cast<int>(MaxPoles), maxConnections, connectionPenalty,maxForcePerRope,  maxHeight);
+            ropesV, ropesF, vertices_of_interest, devRestLengths,
+            static_cast<int>(MaxPoles), maxConnections, connectionPenalty,
+            maxForcePerRope, maxHeight);
         // Solve the optimization problem
         if (optimizer.solve()) {
           cout << "solved the optimization problem" << endl;
           // // Print results
           std::vector<double> ropeTension;
-            lampPostVert.clear();
-            lampPostEdge.clear();
-            ropeVert.clear();
-            ropeEdge.clear();
+          lampPostVert.clear();
+          lampPostEdge.clear();
+          ropeVert.clear();
+          ropeEdge.clear();
           optimizer.printResults(lampPostVert, lampPostEdge, ropeVert, ropeEdge,
                                  ropeTension);
           // optimizer.printResults(lampPostVert, lampPostEdge, ropeVert,
@@ -1450,14 +1469,13 @@ void GLDrawMeshUV() {
   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
 
   // //
-  GLDraw::DrawUVMesh<ScalarType>(AssembledPatches_SplitUV, 
-                                 AssembledPatches_Connectivity, 
-                                 true, true,
+  GLDraw::DrawUVMesh<ScalarType>(AssembledPatches_SplitUV,
+                                 AssembledPatches_Connectivity, true, true,
                                  GLDraw::TRTriangle);
-                                 
-  GLDraw::GLDrawBorders<ScalarType>(AssembledPatches_SplitUV, 
-                                    AssembledPatches_Connectivity,
-                                    NextFSplit, (ScalarType)10);
+
+  GLDraw::GLDrawBorders<ScalarType>(AssembledPatches_SplitUV,
+                                    AssembledPatches_Connectivity, NextFSplit,
+                                    (ScalarType)10);
   // //
   // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
   // //    }

@@ -10,6 +10,7 @@
 
 #include <field_graph/basic_decomposition_conditions.h>
 #include <field_graph/patch_managing.h>
+#include "membrane_solver.h"
 
 template <class ScalarType> struct TensostructuresCondidionData {
   std::vector<bool> PerPatchHasParam;
@@ -35,6 +36,7 @@ public:
   std::vector<Geo::Point3<ScalarType>> &TargetPos3D;
   std::vector<Geo::Point3<ScalarType>> &SolvedPos3D;
   std::vector<std::vector<int>> &Faces;
+  typename MembraneSolver<ScalarType>::MembraneParam &MParam;
 
   ScalarType MaxErr;
   ScalarType MaxDistortion;
@@ -80,7 +82,7 @@ public:
   }
 
   bool SolvablePatch(const Geo::PatchManaging<ScalarType> &PatchM,
-                     const int &IndexPatch) {
+                     const int &IndexPatch)const {
     if (!PatchM.isDiskLike(IndexPatch))
       return false;
     if (PatchM.NumBorders(IndexPatch) != 1)
@@ -240,8 +242,12 @@ public:
 
   TensostructuresCondition(std::vector<Geo::Point3<ScalarType>> &_TargetPos3D,
                            std::vector<Geo::Point3<ScalarType>> &_SolvedPos3D,
-                           std::vector<std::vector<int>> &_Faces)
-      : TargetPos3D(_TargetPos3D), SolvedPos3D(_SolvedPos3D), Faces(_Faces) {
+                           std::vector<std::vector<int>> &_Faces,
+                           typename MembraneSolver<ScalarType>::MembraneParam &_MParam)
+                           : TargetPos3D(_TargetPos3D), 
+                             SolvedPos3D(_SolvedPos3D), 
+                             Faces(_Faces),
+                             MParam(_MParam) {
     MaxErr = -1; 
     MaxDistortion = -1;
 
