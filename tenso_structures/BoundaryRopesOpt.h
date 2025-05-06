@@ -46,12 +46,12 @@ public:
         std::cout<<vertices_of_interest_.size()<<std::endl;
         for (int i = 0; i < boundary.size(); i++) {
             for(int j = 0; j < boundary[i].size(); j++) {
-                std::cout<<"boundary "<<i<<" "<<j<<" "<<boundary[i][j]<<" and the size is "<<V_.rows()<<std::endl;
+//                std::cout<<"boundary "<<i<<" "<<j<<" "<<boundary[i][j]<<" and the size is "<<V_.rows()<<std::endl;
                 boundary_points_.push_back(V_.row(boundary[i][j]));
                 if (std::find(vertices_of_interest_.begin(), vertices_of_interest_.end(), boundary[i][j]) != vertices_of_interest_.end()) {
                     // boundary[i][j] is in vertices_of_interest_
                     alsoOnBound.push_back(boundary[i][j]);
-                    std::cout<<"removing the vertex "<<boundary[i][j]<<" from the list of vertices of interest"<<std::endl;
+//                    std::cout<<"removing the vertex "<<boundary[i][j]<<" from the list of vertices of interest"<<std::endl;
                 }
             }
 
@@ -131,35 +131,47 @@ public:
     }
 
     double computeMinHeight(const Eigen::Vector3d& vertPos, const Eigen::Vector3d& polePos,
-                            const igl::AABB<Eigen::MatrixXd, 3>& tree, double h_min = 0.01, double h_max = 100.0,
+                            const igl::AABB<Eigen::MatrixXd, 3>& tree,int vertIdx, int poleIdx,
+                            double h_min = 0.01, double h_max = 100.0,
                             double epsilon = 1e-4) {
-
         double low = h_min, high = h_max, best = h_max;
-
+        if(vertIdx== 87)cout<<endl<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<endl;
         while ((high - low) > epsilon) {
             double mid = 0.5 * (low + high);
+//            if(vertIdx== 87)cout<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<" mid "<<mid<<endl;
+
             Eigen::Vector3d pole_point(polePos(0), polePos(1), mid);
 
             Eigen::RowVector3d source = vertPos.transpose();
             Eigen::RowVector3d target = pole_point.transpose();
             Eigen::RowVector3d dir = target - source;
+//            if(vertIdx== 87) cout<<source<<" and target "<<target<<" and dir "<<dir<<endl;
 
             // Check for intersection using libigl::ray_mesh_intersect
             Eigen::Vector3d d = dir.normalized();
-//            double t;
-//            int fid;
-//            Eigen::Vector3d bary;
             igl::Hit hit;
-            bool found = tree.intersect_ray(V_, F_, source, d, 1e-6, hit);
+            vector<igl::Hit> hits;
+            bool found = tree.intersect_ray(V_, F_, source, dir, 1e-6, hit);
+            bool found1 = ray_mesh_intersect( source, dir, V_, F_,hits);
 
+            if(vertIdx== 87)cout<<"found "<<found<<" "<<hit.t<<" "<<dir.norm()<<" "<<mid<<" "<<dir<<endl;
+            bool anyWithinSegment= false ;
+            for(int i = 0; i<hits.size(); i++){
+                if(hits[i].t< dir.norm() && hits[i].t> epsilon){
+                    anyWithinSegment = true;
+                    break;
+                }
+            }
             // Check if the intersection lies within the segment [0, 1]
-            if (found && hit.t < dir.norm()) {
+            if (( found ||found1) && anyWithinSegment) {
+
                 low = mid;  // too low, intersected
             } else {
                 best = mid; // valid height, try smaller
                 high = mid;
             }
         }
+//        if(vertIdx== 87)cout<<"returning "<<best<<endl;
 
         return best;
     }
@@ -169,12 +181,26 @@ public:
         tree.init(V_, F_);
         int vert = vertices_of_interest_.size();
         int poles = boundary_points_.size();
+
+
+        double eps = 1e-5;
         Eigen::MatrixXd minHeightsPerVertPerPole_ = Eigen::MatrixXd::Zero(vert, poles);
         for (int i = 0; i < vert; i++){
             Eigen::Vector3d vertPos = V_.row(vertices_of_interest_[i]);
+            vertPos(2) += 1e-5;
             for (int j = 0; j < poles; j++){
                 Eigen::Vector3d polePos = boundary_points_[j];
-                minHeightsPerVertPerPole_(i, j) = computeMinHeight(vertPos,polePos, tree);
+                minHeightsPerVertPerPole_(i, j) = eps+ computeMinHeight(vertPos,polePos, tree, vertices_of_interest_[i], j);
+                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
+
+                    std::vector<std::vector<int>> boundary;
+                    igl::boundary_loop(F_, boundary);
+                    int idx;
+                    if(boundary[0].size()> j) idx = boundary[0][j];
+                    else idx = boundary[1][j - boundary[0].size()];
+                    cout<<"pole j is "<<j<<" and the idx is "<<idx<<endl;
+                    cout<<polePos.transpose()<<endl<<" min height "<<minHeightsPerVertPerPole_(i, j)<<" height, pos "<<vertPos.transpose()<<endl;
+
 
 
             }
@@ -365,7 +391,7 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
             model.set(GRB_IntParam_NonConvex, 2);       // Allow non-convex quadratic optimization
             model.set(GRB_DoubleParam_MIPGap, 0.05);       // Set MIP gap tolerance
             model.set(GRB_IntParam_MIPFocus, 1);        // Focus on finding feasible solutions
-            model.set(GRB_DoubleParam_TimeLimit, 300);  // Set time limit to 5 minutes
+            model.set(GRB_DoubleParam_TimeLimit, 150);  // Set time limit to 5 minutes
 
             // Optimize the model
             model.optimize();
@@ -452,8 +478,7 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
                  count++;
 
                  std::cout << j <<"  Connected to boundary at s=" << boundary_params_[j]
-                 << " with height=" << heights_[i][j]
-                 << //" (alignment: " << alignment << "),"
+                 << " with height=" << heights_[i][j]<<" where min height would be "<<minHeightsPerVertPerPole(i, j)<<
                                                     " amount = "<<connection_status_[i][j] << std::endl;
              }
          }
