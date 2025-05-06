@@ -135,7 +135,7 @@ public:
                             double h_min = 0.01, double h_max = 100.0,
                             double epsilon = 1e-4) {
         double low = h_min, high = h_max, best = h_max;
-        if(vertIdx== 87)cout<<endl<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<endl;
+//        if(vertIdx== 87)cout<<endl<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<endl;
         while ((high - low) > epsilon) {
             double mid = 0.5 * (low + high);
 //            if(vertIdx== 87)cout<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<" mid "<<mid<<endl;
@@ -154,7 +154,7 @@ public:
             bool found = tree.intersect_ray(V_, F_, source, dir, 1e-6, hit);
             bool found1 = ray_mesh_intersect( source, dir, V_, F_,hits);
 
-            if(vertIdx== 87)cout<<"found "<<found<<" "<<hit.t<<" "<<dir.norm()<<" "<<mid<<" "<<dir<<endl;
+//            if(vertIdx== 87)cout<<"found "<<found<<" "<<hit.t<<" "<<dir.norm()<<" "<<mid<<" "<<dir<<endl;
             bool anyWithinSegment= false ;
             for(int i = 0; i<hits.size(); i++){
                 if(hits[i].t< dir.norm() && hits[i].t> epsilon){
@@ -191,15 +191,15 @@ public:
             for (int j = 0; j < poles; j++){
                 Eigen::Vector3d polePos = boundary_points_[j];
                 minHeightsPerVertPerPole_(i, j) = eps+ computeMinHeight(vertPos,polePos, tree, vertices_of_interest_[i], j);
-                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
+//                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
 
-                    std::vector<std::vector<int>> boundary;
-                    igl::boundary_loop(F_, boundary);
-                    int idx;
-                    if(boundary[0].size()> j) idx = boundary[0][j];
-                    else idx = boundary[1][j - boundary[0].size()];
-                    cout<<"pole j is "<<j<<" and the idx is "<<idx<<endl;
-                    cout<<polePos.transpose()<<endl<<" min height "<<minHeightsPerVertPerPole_(i, j)<<" height, pos "<<vertPos.transpose()<<endl;
+//                    std::vector<std::vector<int>> boundary;
+//                    igl::boundary_loop(F_, boundary);
+//                    int idx;
+//                    if(boundary[0].size()> j) idx = boundary[0][j];
+//                    else idx = boundary[1][j - boundary[0].size()];
+//                    cout<<"pole j is "<<j<<" and the idx is "<<idx<<endl;
+//                    cout<<polePos.transpose()<<endl<<" min height "<<minHeightsPerVertPerPole_(i, j)<<" height, pos "<<vertPos.transpose()<<endl;
 
 
 
