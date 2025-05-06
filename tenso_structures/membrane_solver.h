@@ -116,11 +116,12 @@ public:
                          std::vector<std::pair<int, int>> &Boundary,
                          std::vector<int> &BoundaryVerts,
                          const MembraneParam &MParam,
-                         MembraneOutput &MOut) 
+                         MembraneOutput &MOut, bool& secondItFixAnchor)
   {
 
     MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign(VertPos, Connectivity);
     UpdateSolveSetup(MinAlign, MParam);
+
 
     // SAVE OLD DATA
     std::vector<Geo::Point3<ScalarType>> OldVertPos = VertPos;
@@ -176,6 +177,7 @@ public:
     // THEN PERFORM THE FINAL OPTIMIZATION
     MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign_2(VertPos,Connectivity);
     UpdateSolveSetup(MinAlign_2, MParam);
+    MinAlign_2.userFixAnchorPoints = secondItFixAnchor;
 
     // UpdateSubMeshFromBoundaries();
 

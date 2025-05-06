@@ -385,6 +385,7 @@ public:
 
     SubSampleMode SMode;
     int SubSamplRatio;
+    bool userFixAnchorPoints;
 
 private:
     std::vector<Geo::Point3<ScalarType>> &VertPos;
@@ -587,13 +588,18 @@ private:
         f.clear();
     }
     void keepFixedPointPositionInFirstIterationConstraint(GRBModel &model){
-        cout<<"keep fixed point position in first iteration constraint"<<endl;
-        for(int i= 0 ;i<b.size(); i++){
+//        cout<<"keep fixed point position in first iteration constraint"<<endl;
+        for (auto i : boundarySet) { // iterate over full indices, get limited ones
+            cout<<i<<endl;
             for(int j = 0; j<3; j++){
-                int idx= VertexVariable(i,j);
-                ScalarType CurrVal = VertPos[i].V(j);
+                int idxV = i;
+//                cout<<idxV<<" idxV "<<VertPosTarget.size()<<endl;
+                int idx= VertexVariable(idxV,j);
+//                cout<<idx<<" idx "<<endl;
+//                cout<<fullToBoundIdx[idxV]<<" fullToBoundIdx "<<endl;
+                ScalarType CurrVal = VertPosTarget[idxV].V(j);
 
-                model.addGenConstrIndicator(b[i], 1, x[idx]== CurrVal, "keep_pos" + std::to_string(i) + "_" + std::to_string(j));
+                model.addGenConstrIndicator(b[fullToBoundIdx[idxV]], 1, x[idx]== CurrVal, "keep_pos" + std::to_string(i) + "_" + std::to_string(j));
             }
         }
 
@@ -984,13 +990,23 @@ private:
 
             InitVertPosVariables(model);
             // if we are int the very first iteration where fixed points are decided
-            if(!secondIterationOpt && secondIterationOptPerform){
-                keepFixedPointPositionInFirstIterationConstraint(model);
-            }
+
 
             InitToleranceInterpolationVariables(model);
             // 7.3. updated to fix corners, and only boundary as potentials
             InitBooleanAnchorVariables(model);
+
+            if(!secondIterationOpt && secondIterationOptPerform){
+                keepFixedPointPositionInFirstIterationConstraint(model);
+            }
+            if(secondIterationOpt&& !secondIterationOptPerform ){
+                cout<<"in a final second iteration of the solver "<<userFixAnchorPoints<<endl;
+                if(userFixAnchorPoints){
+                    keepFixedPointPositionInFirstIterationConstraint(model);
+                    cout<<"Keeping the position of the fixed points in the first iteration"<<endl;
+                }
+
+            }
             // 7.3. test! new condition !
             // ADD THE INTERPOLATION CONSTR INDICATOR
             // IF ANCHOR BOOLEAN ==1 THEN ACTIVATE THE
@@ -1277,7 +1293,7 @@ public:
 
         // igl::writeOBJ("subV.obj", subV, subF);
         SolvedPos = VertPos;
-
+        cout<<"another new test "<<userFixAnchorPoints<<endl;
         bool solvedAnchor = OptimalAnchorStep();
         if (!solvedAnchor)
             return false;

@@ -143,6 +143,7 @@ std::vector<int> BoundaryVerts;
 // MinimalSurfaceSolverCurvAligned<ScalarType> MinAlign(VertPos, Connectivity);
 
 int fixMode = 1;
+bool secondItFixAnchor = false;
 
 MembraneSolver<ScalarType>::MembraneParam MParam;
 MembraneSolver<ScalarType>::MembraneOutput MOut;
@@ -1306,11 +1307,13 @@ void SetToolBar() {
 
   if (has_patch) {
     if (ImGui::CollapsingHeader("TensoStructure")) {
+        ImGui::Checkbox("Second iteration fix anchors at position", &secondItFixAnchor);
 
       //ImGui::Unindent();
       if (ImGui::Button("Tenso Position")) {
-        MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
-                                               BoundaryVerts, MParam, MOut);
+
+          MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
+                                               BoundaryVerts, MParam, MOut, secondItFixAnchor);
         // SolveTenso(MParam.do_remesh, MParam.useQuadConstr);
         showSolved = true;
         has_tenso = true;
