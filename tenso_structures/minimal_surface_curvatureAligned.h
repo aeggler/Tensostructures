@@ -14,11 +14,12 @@
 #include <vector>
 // #include "utensils.h"
 #include <unordered_set>
-
+#include "igl/writeOBJ.h"
 using namespace Eigen;
 using namespace std;
 
 struct BoundaryData {
+    std::vector<bool> isLoop;
     std::vector<std::vector<int>>
             orderedPatches; // Each vector is one boundary patch
 };
@@ -151,6 +152,14 @@ BoundaryData constructOrderedBoundaries(
             result.orderedPatches.push_back(std::move(currentPatch));
         }
     }
+    for(int i = 0; i < result.orderedPatches.size(); i++){
+        auto patch = result.orderedPatches[i];
+        bool isLoop = adjacency[patch.front()].size() == 2 &&
+                      adjacency[patch.back()].size() == 2 &&
+                      std::find(adjacency[patch.back()].begin(), adjacency[patch.back()].end(), patch.front()) != adjacency[patch.back()].end();
+        result.isLoop.push_back(isLoop);
+    }
+
 
     return result;
 }
@@ -188,6 +197,17 @@ void addMidpointsRecursive(const std::vector<int> &patch,
 
     // New indices vector to collect the midpoints for this level
     std::vector<size_t> newIndices;
+    size_t patchSize = patch.size();
+
+    auto circularDistance = [patchSize](size_t a, size_t b) -> size_t {
+        return (b + patchSize - a) % patchSize;
+    };
+
+    auto circularMidpoint = [patchSize](size_t a, size_t b) -> size_t {
+        size_t dist = (b + patchSize - a) % patchSize;
+        return (a + dist / 2) % patchSize;
+    };
+
 
     // Generate midpoints between consecutive points
     for (size_t i = 0; i < currentIndices.size() - 1; i++) {
@@ -195,21 +215,28 @@ void addMidpointsRecursive(const std::vector<int> &patch,
         size_t end = currentIndices[i + 1];
 
         // Skip if they're adjacent points
-        if (end - start <= 1)
+        if (circularDistance(start, end) <= 1)
             continue;
 
         // Calculate midpoint index
-        size_t mid = start + (end - start) / 2;
-
-        // Add the midpoint to our results if not already included
+        size_t mid = circularMidpoint(start, end);
         int midVertex = patch[mid];
+
+//        // Add the midpoint to our results if not already included
         if (sampledVertices.find(midVertex) == sampledVertices.end()) {
+//            cout<<"MID VERTEX: "<<midVertex<<endl;
             result.push_back(midVertex);
             sampledVertices.insert(midVertex);
         }
 
-        // Add this midpoint to our new indices
+        if (sampledVertices.find(midVertex) == sampledVertices.end()) {
+//            std::cout << "MID VERTEX: " << midVertex << std::endl;
+            result.push_back(midVertex);
+            sampledVertices.insert(midVertex);
+        }
+
         newIndices.push_back(mid);
+
     }
 
     // Merge the new midpoints into the original pointIndices array
@@ -231,6 +258,7 @@ void addMidpointsRecursive(const std::vector<int> &patch,
     }
 }
 
+
 // Modified function for logarithmic boundary sampling
 std::vector<int> logarithmicBoundarySampling(const BoundaryData &boundaryData,
                                              int level,
@@ -248,6 +276,7 @@ std::vector<int> logarithmicBoundarySampling(const BoundaryData &boundaryData,
             if (cornerSet.find(vertex) != cornerSet.end()) {
                 if (sampledVertices.find(vertex) == sampledVertices.end()) {
                     result.push_back(vertex);
+//                    cout<<"corner vertex "<<vertex<<endl;
                     sampledVertices.insert(vertex);
                 }
             }
@@ -255,7 +284,10 @@ std::vector<int> logarithmicBoundarySampling(const BoundaryData &boundaryData,
     }
 
     // Process each boundary patch separately for midpoint sampling
+    int count = 0 ;
     for (const auto &patch : boundaryData.orderedPatches) {
+//        cout<<count<<" patch size "<<patch.size()<<endl;
+        count++;
         // Find segments between corners within this patch
         std::vector<std::pair<int, int>> segments;
         std::vector<int> cornerIndices;
@@ -264,46 +296,77 @@ std::vector<int> logarithmicBoundarySampling(const BoundaryData &boundaryData,
         for (size_t i = 0; i < patch.size(); i++) {
             if (cornerSet.find(patch[i]) != cornerSet.end()) {
                 cornerIndices.push_back(i);
+//                cout<<"corner index "<<i<<endl;
             }
         }
 
         // If no corners found, treat the whole patch as one segment
         if (cornerIndices.empty()) {
+//            cout<<"no corners found "<<endl;
+
             if (!patch.empty()) {
+//                cout<<"adding whole patch "<<patch.size()<<endl;
                 segments.push_back({0, static_cast<int>(patch.size()) - 1});
             }
         } else {
-            // Add segment from patch start to first corner if needed
-            if (cornerIndices[0] > 0) {
-                segments.push_back({0, cornerIndices[0]});
+            if(boundaryData.isLoop[count-1]){// we want to merge first and last into one
+                // Add segments between consecutive corners
+                for (size_t i = 0; i < cornerIndices.size() - 1; i++) {
+//                    cout<<"adding segment "<<cornerIndices[i]<<" "<<cornerIndices[i+1]<<endl;
+                    segments.push_back({cornerIndices[i], cornerIndices[i + 1]});
+                }
+
+                // Add segment from last corner to first conrer since we are in a loop!
+                if (cornerIndices.back() < static_cast<int>(patch.size()) - 1) {
+//                    cout<<"adding last segment "<<cornerIndices.back()<<" "<<-cornerIndices[0]<<endl;
+                    segments.push_back(
+                            {cornerIndices.back(), -cornerIndices[0]});
+                }
+            }
+            else{
+//                cout<<"found some corners "<<cornerIndices.size()<<endl;
+                // Add segment from patch start to first corner if needed
+                if (cornerIndices[0] > 0) {
+                    segments.push_back({0, cornerIndices[0]});
+//                    cout<<"starting in the middle "<<cornerIndices[0]<<endl;
+                }
+
+                // Add segments between consecutive corners
+                for (size_t i = 0; i < cornerIndices.size() - 1; i++) {
+//                    cout<<"adding segment "<<cornerIndices[i]<<" "<<cornerIndices[i+1]<<endl;
+                    segments.push_back({cornerIndices[i], cornerIndices[i + 1]});
+                }
+
+                // Add segment from last corner to patch end if needed
+                if (cornerIndices.back() < static_cast<int>(patch.size()) - 1) {
+//                    cout<<"adding last segment "<<cornerIndices.back()<<" "<<patch.size()-1<<endl;
+                    segments.push_back(
+                            {cornerIndices.back(), static_cast<int>(patch.size()) - 1});
+                }
             }
 
-            // Add segments between consecutive corners
-            for (size_t i = 0; i < cornerIndices.size() - 1; i++) {
-                segments.push_back({cornerIndices[i], cornerIndices[i + 1]});
-            }
-
-            // Add segment from last corner to patch end if needed
-            if (cornerIndices.back() < static_cast<int>(patch.size()) - 1) {
-                segments.push_back(
-                        {cornerIndices.back(), static_cast<int>(patch.size()) - 1});
-            }
         }
 
         // Apply logarithmic sampling to each segment
         for (const auto &segment : segments) {
             int start = segment.first;
             int end = segment.second;
+            std::vector<size_t> pointIndices;
 
-            // Skip if segment is too small
-            if (end <= start)
-                continue;
+            if (end >= 0) {
+                // Normal segment
+                if (end <= start) continue;
+                pointIndices = {static_cast<size_t>(start), static_cast<size_t>(end)};
+            } else {
+//                cout<<"we are in the wrapped segment "<<endl;
+                // Wrapped segment
+                end = -end;
+                pointIndices = {static_cast<size_t>(start), static_cast<size_t>(end)};
+
+            }
+
 
             // Add midpoints recursively based on level
-
-            std::vector<size_t> pointIndices;
-            pointIndices.push_back(start);
-            pointIndices.push_back(end);
             addMidpointsRecursive(patch, pointIndices, level, sampledVertices,
                                   result);
         }
@@ -598,33 +661,48 @@ private:
         b = std::vector<GRBVar>(fullToBoundIdx.size());
 
         std::vector<int> FixCandidates;
-        if (SubSamplRatio == -1) {
-            // in this case sample all
-            FixCandidates = selectEveryNthBoundaryVertex(boundaryData, 1);
-        } else {
-            switch (SMode) {
-                case SS_Interval:
-                    FixCandidates =
-                            selectEveryNthBoundaryVertex(boundaryData, SubSamplRatio);
-                    break;
+        if(!secondIterationOpt){
+            if (SubSamplRatio == -1) {
+                // in this case sample all
+                FixCandidates = selectEveryNthBoundaryVertex(boundaryData, 1);
+            } else {
+                switch (SMode) {
+                    case SS_Interval:
+                        FixCandidates =
+                                selectEveryNthBoundaryVertex(boundaryData, SubSamplRatio);
+                        break;
 
-                case SS_Logaritmic:
-                    FixCandidates =
-                            logarithmicBoundarySampling(boundaryData, SubSamplRatio, cornerSet);
-                    break;
+                    case SS_Logaritmic:
+                        FixCandidates =
+                                logarithmicBoundarySampling(boundaryData, SubSamplRatio, cornerSet);
+                        break;
 
-                case SS_Balanced:
-                    assert(0); // Not implemented or should never happen
-                    break;
+                    case SS_Balanced:
+                        assert(0); // Not implemented or should never happen
+                        break;
 
-                default:
-                    assert(0); // Catch unexpected values
-                    break;
+                    default:
+                        assert(0); // Catch unexpected values
+                        break;
+                }
+                // this can be replaced by
+                // std::vector<int> logSelection =
+                // logarithmicBoundarySampling(boundaryData, 3, cornerSet);
             }
-            // this can be replaced by
-            // std::vector<int> logSelection =
-            // logarithmicBoundarySampling(boundaryData, 3, cornerSet);
+
+//            cout<<"The fixed set contains "<<FixCandidates.size()<<" vertices"<<endl;
+//            for(auto it: FixCandidates){
+////                cout<<it<<", ";
+//            }cout<<endl<<endl;
+        }else{
+            for(int i = 0 ; i<fixedVert.size(); i++){
+                if(fixedVert(i) == 1){
+//                    cout<<"second iteration fixed vert "<<i<<endl;
+                }
+            }
         }
+
+
         for (auto i : boundarySet) { // iterate over full indices, get limited ones
             // from full to bound
             // if we are in the second iteration then the b value is fixed
@@ -1150,76 +1228,7 @@ public:
         _totalDErrorInObjFunction = totalDErrorInObjFunction;
     }
 
-    // bool SolvePositionsOnly(std::vector<int> &_Fixed,// input!!!
-    //                         std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
-    //                         std::vector<std::vector<int>> &_Faces)
-    // {
-    //     // main difference to first step
-    //     secondIterationOpt = true;
-    //     _Fixed = Fixed;
-    //     fixedVert = VectorXi::Zero(VertPos.size());
-    //     for (int i = 0; i < _Fixed.size(); i++) {
-    //         fixedVert(_Fixed[i]) = 1;
-    //     }
 
-    //     _Faces = Faces;
-    //     cotanWeightFactor = static_cast<double>(SmoothVal) ;
-    //     cout<<cornerSet.size()<<" corners and "<<boundarySet.size()<<" boundary
-    //     vertices"<<endl;
-    //     // new one
-    //     VertPosTarget = VertPos;
-    //     Geo::Box3<ScalarType> BBox;
-    //     BBox.Init(VertPos);
-    //     BBdiag = BBox.Diag();
-    //     InitLaplacianConstraint();
-
-    //     InitEdgeIdx();
-
-    //     // igl::writeOBJ("subV.obj", subV, subF);
-    //     SolvedPos = VertPos;
-
-    //     bool solvedAnchor = OptimalAnchorStep();
-    //     if (!solvedAnchor)
-    //         return false;
-    //     cout << "passed anchor step" << endl << endl << endl;
-    //     cout << "************" << endl;
-
-    //     MatrixXd VertV;
-    //     MatrixXi FacesV;
-    //     // Geo::convertGeoToEigen(SolvedPos, Faces, VertV, FacesV);
-    //     EigenInterface<ScalarType>::GetTriMeshData(SolvedPos, Faces, FacesV,
-    //     VertV);
-
-    //     std::ostringstream timestamp;
-    //     createTimestamp(timestamp);
-
-    //     // Generate filename
-    //     std::string filename = "SolvedPosCurvAligned_" + timestamp.str() +
-    //     ".obj"; cout << endl
-    //          << endl
-    //          << "************* writing file ************" << endl
-    //          << timestamp.str() << endl
-    //          << "**************************" << endl
-    //          << endl;
-    //     // igl::writeOBJ(filename, VertV, FacesV);
-
-    //     _SolvedPos = SolvedPos;
-
-    //     bool solvedOpt = false;
-    //     bool solvedForces = false;
-
-    //     findMax();
-
-    //     cout << "end testing position before second " << endl;
-    //     std::cout << "** MaxDist:" << MaxDist << " limit " << pow(BBdiag *
-    //     MaxD, 2)
-    //               << " from " << MaxD << std::endl;
-    //     std::cout << "** MaxDistBoundary:" << maxDistBound << " limit "
-    //               << pow(BBdiag * MaxDBoundary, 2) << " from " << MaxDBoundary
-    //               << std::endl;
-
-    //     return true; //(solvedInit && solvedOpt && solvedForces);
-    // }
 
     bool SolvePositionsOnly(std::vector<int> &_Fixed, // input!!!
                             std::vector<Geo::Point3<ScalarType>> &_SolvedPos,
@@ -1256,8 +1265,6 @@ public:
         bool solvedAnchor = OptimalAnchorStep();
         if (!solvedAnchor)
             return false;
-        cout << "passed anchor step" << endl << endl << endl;
-        cout << "****" << endl;
 
         MatrixXd VertV;
         MatrixXi FacesV;
@@ -1267,15 +1274,6 @@ public:
         std::ostringstream timestamp;
         createTimestamp(timestamp);
 
-        // Generate filename
-        std::string filename = "SolvedPosCurvAligned_" + timestamp.str() + ".obj";
-        cout << endl
-             << endl
-             << "***** writing file ****" << endl
-             << timestamp.str() << endl
-             << "**********" << endl
-             << endl;
-        // igl::writeOBJ(filename, VertV, FacesV);
 
         _SolvedPos = SolvedPos;
 
@@ -1284,13 +1282,15 @@ public:
 
         findMax();
 
-        cout << "end testing position before second " << endl;
         std::cout << "** MaxDist:" << MaxDist << " limit " << pow(BBdiag * MaxD, 2)
                   << " from " << MaxD << std::endl;
         std::cout << "** MaxDistBoundary:" << maxDistBound << " limit "
                   << pow(BBdiag * MaxDBoundary, 2) << " from " << MaxDBoundary
-                  << std::endl;
-
+                  << std::endl<<std::endl;
+        for(int i = 0 ; i<_Fixed.size(); i++){
+            std::cout<<_Fixed[i]<<" ";
+        }
+        std::cout<<endl<<"these were the given fixed points"<<std::endl;
         return true; //(solvedInit && solvedOpt && solvedForces);
     }
 
@@ -1331,14 +1331,14 @@ public:
         createTimestamp(timestamp);
 
         // Generate filename
-        std::string filename = "SolvedPosCurvAligned_" + timestamp.str() + ".obj";
-        cout << endl
-             << endl
-             << "************* writing file ************" << endl
-             << timestamp.str() << endl
-             << "**************************" << endl
-             << endl;
-        // igl::writeOBJ(filename, VertV, FacesV);
+//        std::string filename = "SolvedPosCurvAligned_" + timestamp.str() + ".obj";
+//        cout << endl
+//             << endl
+//             << "************* writing file ************" << endl
+//             << timestamp.str() << endl
+//             << "**************************" << endl
+//             << endl;
+//         igl::writeOBJ(filename, VertV, FacesV);
 
         _Fixed = Fixed;
         _SolvedPos = SolvedPos;
@@ -1396,14 +1396,14 @@ public:
 
             createTimestamp(timestamp);
 
-            filename = "SolvedPosCurvAlignedAfterSecondIteration_" + timestamp.str() +
-                       ".obj";
-            cout << endl
-                 << endl
-                 << "************* writing file ************" << endl
-                 << filename << endl
-                 << "**************************" << endl
-                 << endl;
+//            filename = "SolvedPosCurvAlignedAfterSecondIteration_" + timestamp.str() +
+//                       ".obj";
+//            cout << endl
+//                 << endl
+//                 << "************* writing file ************" << endl
+//                 << filename << endl
+//                 << "**************************" << endl
+//                 << endl;
             // igl::writeOBJ(filename, VertV, FacesV);
             _SolvedPos = SolvedPos;
 

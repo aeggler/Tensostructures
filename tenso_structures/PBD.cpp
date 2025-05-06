@@ -216,14 +216,6 @@ void PBD::edgeLengthsUpdate(int globIteration) {
        << maxDistortionIndex2 << endl
        << endl;
 
-  outFile << endl
-          << endl
-          << "Sum of distortions " << distortionSum << ", relative distortion "
-          << avg * 100 << "%" << endl;
-  outFile << "Max relative distortion " << maxRelDistortion * 100
-          << " % , occurs between verts " << maxDistortionIndex1 << " and "
-          << maxDistortionIndex2 << endl
-          << endl;
   vel = MatrixXd::Zero(numVert, 3); // clear velocity due to new directions
 }
 void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,

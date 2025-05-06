@@ -36,7 +36,7 @@ typedef std::vector<std::pair<int, int>> Edges;
 
 class PBD {
 private:
-    ofstream outFile;
+//    ofstream outFile;
     std::set<int> boundaryVert;
     std::set<int> anchorVert;
     MatrixXd vel; //
@@ -127,7 +127,7 @@ public:
     void externalUpdateVertices(MatrixXd &VUpdate){
         assert(VUpdate.rows() == V.rows());
         V = VUpdate;
-        outFile<<endl <<"******************"<< "External update vertices"<<"******************" << endl<<endl;
+//        outFile<<endl <<"******************"<< "External update vertices"<<"******************" << endl<<endl;
     };
 //    void Solve(int num_ite = 50, int sub_step = 5);
     bool Solve(int num_ite , int sub_step, MatrixXd& updated3D, MatrixXd& color,
@@ -153,7 +153,7 @@ public:
                   << now->tm_hour<<"-"
                   << now->tm_min<<"-"
                   <<now->tm_sec;
-        outFile.open("output_"+timestamp.str()+".txt");
+//        outFile.open("output_"+timestamp.str()+".txt");
         cout<<"starting initializing the PBD"<<endl;
         this->V = V; V_initial = V;
         this->F = F; F_initial = F;
