@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <stdio.h>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -210,7 +211,8 @@ void InitAnchMesh() {
 
     std::vector<Geo::Point3<ScalarType>> AncPos;
     std::vector<std::vector<int>> AncConn;
-    Geo::MeshCreate<ScalarType>::Icosahedron(AncPos, AncConn, CurrAnchPos, sizeAnch);
+    Geo::MeshCreate<ScalarType>::Icosahedron(AncPos, AncConn, CurrAnchPos,
+                                             sizeAnch);
     AppendMesh<ScalarType>(AnchorPos, AnchorFaces, AncPos, AncConn);
   }
 
@@ -290,10 +292,31 @@ void InitFieldByCurvature() {
   has_cross_field = true;
 }
 
-void SaveMesh() {
+std::string folderProjectName;
+
+void CreateOutputFolder() {
+  folderProjectName = RemoveExtension(PathMesh);
+
+  try {
+    // Check if the folder already exists
+    if (!std::filesystem::exists(folderProjectName)) {
+      // Create the folder
+      std::filesystem::create_directory(folderProjectName);
+      std::cout << "Folder created successfully: " << folderProjectName
+                << std::endl;
+    } else {
+      std::cout << "Folder already exists: " << folderProjectName << std::endl;
+    }
+  } catch (const std::exception &e) {
+    std::cerr << "Error creating folder: " << e.what() << std::endl;
+  }
+}
+
+void SaveTargetMesh() {
   assert(!PathMesh.empty());
-  std::string PathRemMesh = RemoveExtension(PathMesh);
-  PathRemMesh += std::string("_remesh.obj");
+  std::string PathRemMesh =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathRemMesh += std::string("_target.obj");
   std::cout << "Saving Field on file " << PathRemMesh.c_str() << std::endl;
   bool Saved = WriteOBJ(PathRemMesh, VertPos, Connectivity);
   if (!Saved) {
@@ -304,9 +327,86 @@ void SaveMesh() {
 
 void SavePatch() {
   assert(!PathMesh.empty());
-  std::string PatchRemMesh = RemoveExtension(PathMesh);
-  PatchRemMesh += std::string("_remesh.patch");
-  PDeco.SavePatchesLayout(PatchRemMesh);
+  std::string PathPatch =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathPatch += std::string("_target.patch");
+  ;
+  PDeco.SavePatchesLayout(PathPatch);
+}
+
+void SaveField() {
+  assert(!PathMesh.empty());
+  std::string PathField =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathField += std::string("_target.field");
+  std::cout << "Saving Field on file " << PathField.c_str() << std::endl;
+  bool Saved = WriteField(PathField, VertCurv, FaceCurv);
+  if (!Saved) {
+    std::cout << "ERROR SAVING FIELD FILE " << std::endl;
+    exit(0);
+  }
+}
+
+void SaveTensoStructure() {
+  VertPosSplit = MOut.SolvedPos;
+  ConnectivitySplit = Connectivity;
+
+  // split from the boundaries
+  SplitMeshFromEdges(VertPosSplit, ConnectivitySplit, Boundary);
+  RemoveUnfererencedVert(VertPosSplit, ConnectivitySplit);
+
+  // then split into components
+  std::vector<std::vector<Geo::Point3<ScalarType>>> SubMeshesV;
+  std::vector<std::vector<std::vector<int>>> SubMeshesF;
+  SplitByFFConnectedComponenent<ScalarType>(VertPosSplit, ConnectivitySplit,
+                                            SubMeshesV, SubMeshesF);
+
+  for (size_t i = 0; i < SubMeshesV.size(); i++) {
+    std::string PathTenso =
+        folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+    PathTenso += std::to_string(i) + std::string("_tens.obj");
+    std::cout << "Saving Field on file " << PathTenso.c_str() << std::endl;
+    bool Saved = WriteOBJ(PathTenso, SubMeshesV[i], SubMeshesF[i]);
+    if (!Saved) {
+      std::cout << "ERROR SAVING FIELD FILE " << std::endl;
+      exit(0);
+    }
+  }
+}
+
+void SaveScenario() {
+  assert(!PathMesh.empty());
+  std::string PathGround = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathGround += std::string("_ground.obj");
+  bool Saved = WriteOBJ(PathGround, GroundPos, GroundFaces);
+  if (!Saved) {
+    std::cout << "ERROR SAVING  FILE " << std::endl;
+    exit(0);
+  }
+
+  std::string PathLamp = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathLamp += std::string("_lamp.obj");
+  Saved = WriteOBJ(PathLamp, LampPos, LampFaces);
+  if (!Saved) {
+    std::cout << "ERROR SAVING  FILE " << std::endl;
+    exit(0);
+  }
+
+  std::string PathRope = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathRope += std::string("_rope.obj");
+  Saved = WriteOBJ(PathRope, RopedPos, RopeFaces);
+  if (!Saved) {
+    std::cout << "ERROR SAVING  FILE " << std::endl;
+    exit(0);
+  }
+
+  std::string PathAnchor =folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathAnchor += std::string("_anchor.obj");
+  Saved = WriteOBJ(PathAnchor, AnchorPos, AnchorFaces);
+  if (!Saved) {
+    std::cout << "ERROR SAVING  FILE " << std::endl;
+    exit(0);
+  }
 }
 
 // Eigen::MatrixXd _subV;
@@ -360,19 +460,6 @@ bool LoadPatch(const std::string &path) {
 
   //  MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
   return true;
-}
-
-void SaveField() {
-  assert(!PathMesh.empty());
-  std::string PathField = RemoveExtension(PathMesh);
-  PathField += std::string("_remesh.field");
-  std::cout << "Saving Field on file " << PathField.c_str() << std::endl;
-  bool Saved = WriteField(PathField, VertCurv, FaceCurv);
-  if (!Saved) {
-    std::cout << "ERROR SAVING FIELD FILE " << std::endl;
-    exit(0);
-  }
-  // ReadField(VertPos, Connectivity, PathField, VertCurv, FaceCurv);
 }
 
 float drift_penalty = 100.f;
@@ -1147,10 +1234,12 @@ void SetToolBar() {
   ImGui::Separator();
   if (ImGui::CollapsingHeader("Save")) {
     if (ImGui::Button("SAVE ALL")) {
-      SaveMesh();
+      CreateOutputFolder();
+      SaveTargetMesh();
       SavePatch();
-      // SaveField();
-      // SaveFeatures();
+      SaveField();
+      SaveTensoStructure();
+      SaveScenario();
     }
     // if (ImGui::Button("Save Mesh")) {
     //   SaveMesh();
@@ -1351,13 +1440,12 @@ void GLDrawMesh() {
 
     // GLDraw::DrawVertices(MOut.SolvedPos, MOut.FixedTenso,
     //                      Geo::Point3<ScalarType>(1, 0, 0), sizeFiexedVDef);
-    
+
     GLDraw::glColor(Geo::Point3<ScalarType>(0.94, 0.5, 0.5));
-    GLDraw::DrawSurfaceMesh<ScalarType>(AnchorPos, AnchorFaces, 
-                                        FaceNormalsAnchor,
-                                        VertNormalsAnchor, true, false, true,
-                                        false);
- 
+    GLDraw::DrawSurfaceMesh<ScalarType>(AnchorPos, AnchorFaces,
+                                        FaceNormalsAnchor, VertNormalsAnchor,
+                                        true, false, true, false);
+
     GLDraw::GLDrawEdges<ScalarType>(MOut.SolvedPos, Boundary, sizeBordDef,
                                     Geo::Point3<ScalarType>(0, 1, 0));
 
@@ -1431,7 +1519,6 @@ void GLDrawMesh() {
 }
 
 int main(int argc, char *argv[]) {
-
 
   if (argc < 2) {
     std::cout << "You should pass at least a mesh" << std::endl;
