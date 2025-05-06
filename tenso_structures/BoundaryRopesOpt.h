@@ -23,12 +23,15 @@ public:
             const Eigen::MatrixXi &F,
             const std::vector<int> &vertices_of_interest,
             const Eigen::MatrixXd& restLengths,
-            int max_boundary_points = 5,
-            int max_connections_per_vertex = 3,
-            double connection_penalty = 0.1  // Penalty for each connection to minimize connections
+            int max_boundary_points ,
+            double max_connections_per_vertex ,
+            double connection_penalty   // Penalty for each connection to minimize connections
+            , double maxForcePerRope, double maxHeight
     ) :
             V_(V),
             F_(F),
+            maxForcePerRope_(maxForcePerRope),
+            maxHeight_(maxHeight),
             vertices_of_interest_(vertices_of_interest),
             restLengths_(restLengths),
             max_boundary_points_(max_boundary_points),
@@ -187,11 +190,11 @@ public:
         Eigen::MatrixXd minHeightsPerVertPerPole_ = Eigen::MatrixXd::Zero(vert, poles);
         for (int i = 0; i < vert; i++){
             Eigen::Vector3d vertPos = V_.row(vertices_of_interest_[i]);
-            vertPos(2) += 1e-5;
+            vertPos(2) += 1e-4;
             for (int j = 0; j < poles; j++){
                 Eigen::Vector3d polePos = boundary_points_[j];
                 minHeightsPerVertPerPole_(i, j) = eps+ computeMinHeight(vertPos,polePos, tree, vertices_of_interest_[i], j);
-//                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
+                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
 
 //                    std::vector<std::vector<int>> boundary;
 //                    igl::boundary_loop(F_, boundary);
@@ -211,11 +214,10 @@ public:
 
 
 
-    bool solve(double normAlignWeight, double connection_penalty,  double maxHeight ) {
+    bool solve() {
         // todo add how much we add a force, to get closer to equilibrium
         // test sum of forces instead of dot product
-        connection_penalty_ = connection_penalty;
-        normAlignWeight_ = normAlignWeight;
+        normAlignWeight_ =1;
         try {
             // Create Gurobi environment and model
             GRBEnv env = GRBEnv();
@@ -273,11 +275,11 @@ public:
                 double lowerBound = 0;//V_(vertices_of_interest_[i], 2);
                 for (int j = 0; j < max_boundary_points_; j++) {
                     // Height variable for this connection
-                    h_vars[i].push_back(model.addVar(lowerBound, maxHeight, 0.0, GRB_CONTINUOUS,
+                    h_vars[i].push_back(model.addVar(lowerBound, maxHeight_, 0.0, GRB_CONTINUOUS,
                                                      "h_" + std::to_string(i) + "_" + std::to_string(j)));
 
                     // Binary variable indicating if this connection is used
-                    use_connection[i].push_back(model.addVar(0.0, 1.5, 0.0, GRB_CONTINUOUS,//GRB_BINARY,
+                    use_connection[i].push_back(model.addVar(0.0, maxForcePerRope_, 0.0, GRB_CONTINUOUS,//GRB_BINARY,
                                                              "use_" + std::to_string(i) + "_" + std::to_string(j)));
                 }
             }
@@ -378,7 +380,7 @@ public:
                 model.addQConstr(al2 == alignment2, "al2_" + std::to_string(i));
                 model.addQConstr(al3 == alignment3, "al3_" + std::to_string(i));
 
-                objective += normAlignWeight * (al1*al1 + al2*al2 + al3*al3); // normAlignWeight * alignment;
+                objective += normAlignWeight_ * (al1*al1 + al2*al2 + al3*al3); // normAlignWeight * alignment;
 
             }
 
@@ -550,6 +552,8 @@ const std::vector<double>& getBoundaryParams() const {
     int max_connections_per_vertex_;           // Maximum connections per vertex
     double connection_penalty_;                // Penalty for each connection
     double normAlignWeight_;               // Weight for normal alignment
+    double maxForcePerRope_;              // Maximum force per rope
+    double maxHeight_;
     // Precomputed data
     std::vector<Eigen::Vector3d> boundary_points_;  // Points on the boundary loop
     Eigen::MatrixXd N_;                             // Vertex normals

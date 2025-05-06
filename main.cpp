@@ -161,6 +161,12 @@ Geo::PatchManaging<ScalarType> PatchM(VertPos, Connectivity, VertCurv, TGraph,
 
 Geo::PatchDecomposer<ScalarType> PDeco(PatchM, PathSampl, VertCurv, FaceCurv);
 
+double MaxPoles = 5;
+double maxConnections = 5;
+double connectionPenalty = 0.5;
+double maxHeight = 50;
+double maxForcePerRope = 2;
+
 // // remeshing for Multi Res
 // Geo::TriRemParam<ScalarType> RemP;
 
@@ -1212,6 +1218,17 @@ void SetToolBar() {
 
   ImGui::Separator();
   if (ImGui::CollapsingHeader("Create Ropes")) {
+      ImGui::InputDouble("Max Poles", &MaxPoles, 0.0,
+                         0.0, "%.3f");
+      ImGui::InputDouble("Max connectionforce per Vert ", &maxConnections, 0.0,
+                         0.0, "%.3f");
+      ImGui::InputDouble("Connection Penalty", &connectionPenalty, 0.0,
+                         0.0, "%.3f");
+      ImGui::InputDouble("Max Height", &maxHeight, 0.0,
+                         0.0, "%.3f");
+      ImGui::InputDouble("Max Force Per Rope", &maxForcePerRope, 0.0,
+                                                         0.0, "%.3f");
+
     if (ImGui::Button("start computation of ropes  ")) {
       if (has_tenso) {
         cout << "starting the computation to create ropes " << endl;
@@ -1220,30 +1237,21 @@ void SetToolBar() {
         MatrixXi ropesF;
         EigenInterface<ScalarType>::GetTriMeshData(MOut.SolvedPos, Connectivity,
                                                    ropesF, ropesV);
-        cout << "got all the data for ropes computation " << ropesV.rows()
-             << " vertices and " << ropesF.rows() << " faces " << endl;
 
-        // Vertices of interest
-        // these seem to be wrong indices, they are from the downsampled mesh!!
-        // todo!
         std::vector<int> vertices_of_interest =
             MOut.FixedTenso; // = MinAlign.getAnchorVec();
 
-        cout << "read the object done " << ropesV.rows() << " vertices and "
-             << ropesF.rows() << " faces and vert of interest "
-             << vertices_of_interest.size() << endl;
-        // Create optimizer
         BoundaryNormalOptimization optimizer(
-            ropesV, ropesF, vertices_of_interest, devRestLengths, 4, 3, .001);
-        cout << "created the optimizer" << endl;
+            ropesV, ropesF, vertices_of_interest, devRestLengths, static_cast<int>(MaxPoles), maxConnections, connectionPenalty,maxForcePerRope,  maxHeight);
         // Solve the optimization problem
-        double normAlignWeight = 10;
-        double connection_penalty = 2.75;
-        double maxHeight = 20.5; // Example value
-        if (optimizer.solve(normAlignWeight, connection_penalty, maxHeight)) {
+        if (optimizer.solve()) {
           cout << "solved the optimization problem" << endl;
           // // Print results
           std::vector<double> ropeTension;
+            lampPostVert.clear();
+            lampPostEdge.clear();
+            ropeVert.clear();
+            ropeEdge.clear();
           optimizer.printResults(lampPostVert, lampPostEdge, ropeVert, ropeEdge,
                                  ropeTension);
           // optimizer.printResults(lampPostVert, lampPostEdge, ropeVert,
@@ -1256,7 +1264,6 @@ void SetToolBar() {
 
           ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
                          VertNormalsSolved);
-          cout << "finished computing normals" << endl;
           //                std::vector<std::vector<int>> &Faces
           //                SolvedPos
           //                showSolved = true;
