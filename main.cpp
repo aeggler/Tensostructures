@@ -87,10 +87,17 @@ ScalarType AvEdge = 0;
 
 // MESH DATA
 bool loadedMesh = false;
-std::vector<Geo::Point3<ScalarType>> VertPos, VertPosSplit, VertPos0;
-std::vector<Geo::Point2<ScalarType>> VertPosSplitUV;
+std::vector<Geo::Point3<ScalarType>> VertPos, VertPos0;
 
-std::vector<std::vector<int>> Connectivity, ConnectivitySplit, Connectivity0;
+std::vector<std::vector<Geo::Point2<ScalarType>>> PatchesUV;
+std::vector<std::vector<Geo::Point3<ScalarType>>> Patches3D;
+std::vector<std::vector<std::vector<int>>> PatchesConnectivity;
+
+std::vector<Geo::Point2<ScalarType>> AssembledPatches_SplitUV;
+std::vector<Geo::Point3<ScalarType>> AssembledPatches_Split3D;
+std::vector<std::vector<int>> AssembledPatches_Connectivity;
+
+std::vector<std::vector<int>> Connectivity, Connectivity0;
 std::vector<Geo::Point3<ScalarType>> FaceNormals;
 std::vector<Geo::Point3<ScalarType>> VertNormals;
 std::vector<std::vector<int>> NextF, NextE;
@@ -348,25 +355,39 @@ void SaveField() {
 }
 
 void SaveTensoStructure() {
-  VertPosSplit = MOut.SolvedPos;
-  ConnectivitySplit = Connectivity;
+  // VertPosSplit = MOut.SolvedPos;
+  // ConnectivitySplit = Connectivity;
 
-  // split from the boundaries
-  SplitMeshFromEdges(VertPosSplit, ConnectivitySplit, Boundary);
-  RemoveUnfererencedVert(VertPosSplit, ConnectivitySplit);
+  // // split from the boundaries
+  // SplitMeshFromEdges(VertPosSplit, ConnectivitySplit, Boundary);
+  // RemoveUnfererencedVert(VertPosSplit, ConnectivitySplit);
 
-  // then split into components
-  std::vector<std::vector<Geo::Point3<ScalarType>>> SubMeshesV;
-  std::vector<std::vector<std::vector<int>>> SubMeshesF;
-  SplitByFFConnectedComponenent<ScalarType>(VertPosSplit, ConnectivitySplit,
-                                            SubMeshesV, SubMeshesF);
+  // // then split into components
+  // std::vector<std::vector<Geo::Point3<ScalarType>>> SubMeshesV;
+  // std::vector<std::vector<std::vector<int>>> SubMeshesF;
+  // SplitByFFConnectedComponenent<ScalarType>(VertPosSplit, ConnectivitySplit,
+  //                                           SubMeshesV, SubMeshesF);
 
-  for (size_t i = 0; i < SubMeshesV.size(); i++) {
-    std::string PathTenso =
-        folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
-    PathTenso += std::to_string(i) + std::string("_tens.obj");
-    std::cout << "Saving Field on file " << PathTenso.c_str() << std::endl;
-    bool Saved = WriteOBJ(PathTenso, SubMeshesV[i], SubMeshesF[i]);
+ 
+  assert(PatchesUV.size()==Patches3D.size());
+  assert(PatchesUV.size()==PatchesConnectivity.size());
+  for (size_t i = 0; i < PatchesUV.size(); i++) {
+
+    std::string PathTenso_3D = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+    PathTenso_3D += std::to_string(i) + std::string("_tens3D.obj");
+    std::cout << "Saving Field on file " << PathTenso_3D.c_str() << std::endl;
+    bool Saved = WriteOBJ(PathTenso_3D, Patches3D[i], PatchesConnectivity[i]);
+
+    if (!Saved) {
+      std::cout << "ERROR SAVING FIELD FILE " << std::endl;
+      exit(0);
+    }
+
+    std::string PathTenso_UV = folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+    PathTenso_UV += std::to_string(i) + std::string("_tensUV.obj");
+    std::cout << "Saving Field on file " << PathTenso_UV.c_str() << std::endl;
+    Saved = WriteOBJ(PathTenso_UV, PatchesUV[i], PatchesConnectivity[i]);
+
     if (!Saved) {
       std::cout << "ERROR SAVING FIELD FILE " << std::endl;
       exit(0);
@@ -951,24 +972,41 @@ bool MakeDevelopable() {
                                              MOut.SolvedPos, SolvedFaces);
 
   assert(patches2DV.size() == patches2DF.size());
+  assert(patches3DV.size() == patches2DF.size());
 
-  VertPosSplitUV.clear();
-  ConnectivitySplit.clear();
+  // VertPosSplitUV.clear();
+  // ConnectivitySplit.clear();
+  PatchesUV.clear();
+  Patches3D.clear();
+  PatchesConnectivity.clear();
+
+  AssembledPatches_SplitUV.clear();
+  AssembledPatches_Split3D.clear();
+  AssembledPatches_Connectivity.clear();
+// std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
+  
+  int NumPatches=patches2DV.size();
+  PatchesUV.resize(patches2DV.size());
+  Patches3D.resize(patches2DV.size());
+  PatchesConnectivity.resize(patches2DV.size());
+
   for (size_t i = 0; i < patches2DV.size(); i++) {
-    std::vector<Geo::Point2<ScalarType>> VertCompUV;
-    std::vector<std::vector<int>> FaceComp;
     EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i], patches2DV[i],
-                                               VertCompUV, FaceComp);
-    AppendMesh<ScalarType>(VertPosSplitUV, ConnectivitySplit, VertCompUV,
-                           FaceComp);
+                                               PatchesUV[i], PatchesConnectivity[i]);
+
+    AppendMesh<ScalarType>(AssembledPatches_SplitUV, AssembledPatches_Connectivity, 
+                          PatchesUV[i], PatchesConnectivity[i]);
   }
 
+  TriMeshBoxUV.Init(AssembledPatches_SplitUV);
+
   Geo::OutlinePacker<ScalarType> OPack;
-  OPack.Pack(VertPosSplitUV, ConnectivitySplit, TriMeshBoxUV.Diag() / 100);
+  OPack.Pack(AssembledPatches_SplitUV, 
+             AssembledPatches_Connectivity, 
+             TriMeshBoxUV.Diag() / 100);
 
-  TriMeshBoxUV.Init(VertPosSplitUV);
 
-  Geo::getFFAdjacency(ConnectivitySplit, NextFSplit, NextESplit);
+  Geo::getFFAdjacency(AssembledPatches_Connectivity, NextFSplit, NextESplit);
   // WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
   //  //          Geo::convertEigenToGeo(;
   //  cout << "Did we satisfy the conditions? " << passedCondition << endl;
@@ -1296,9 +1334,13 @@ void GLDrawMeshUV() {
   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
 
   // //
-  GLDraw::DrawUVMesh<ScalarType>(VertPosSplitUV, ConnectivitySplit, true, true,
+  GLDraw::DrawUVMesh<ScalarType>(AssembledPatches_SplitUV, 
+                                 AssembledPatches_Connectivity, 
+                                 true, true,
                                  GLDraw::TRTriangle);
-  GLDraw::GLDrawBorders<ScalarType>(VertPosSplitUV, ConnectivitySplit,
+                                 
+  GLDraw::GLDrawBorders<ScalarType>(AssembledPatches_SplitUV, 
+                                    AssembledPatches_Connectivity,
                                     NextFSplit, (ScalarType)10);
   // //
   // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
