@@ -586,6 +586,18 @@ private:
         IWeights.clear();
         f.clear();
     }
+    void keepFixedPointPositionInFirstIterationConstraint(GRBModel &model){
+        cout<<"keep fixed point position in first iteration constraint"<<endl;
+        for(int i= 0 ;i<b.size(); i++){
+            for(int j = 0; j<3; j++){
+                int idx= VertexVariable(i,j);
+                ScalarType CurrVal = VertPos[i].V(j);
+
+                model.addGenConstrIndicator(b[i], 1, x[idx]== CurrVal, "keep_pos" + std::to_string(i) + "_" + std::to_string(j));
+            }
+        }
+
+    }
 
     void InitVertPosVariables(GRBModel &model,
                               const std::set<int> &Fixed = std::set<int>()) {
@@ -971,6 +983,10 @@ private:
             GRBModel model = GRBModel(env);
 
             InitVertPosVariables(model);
+            // if we are int the very first iteration where fixed points are decided
+            if(!secondIterationOpt && secondIterationOptPerform){
+                keepFixedPointPositionInFirstIterationConstraint(model);
+            }
 
             InitToleranceInterpolationVariables(model);
             // 7.3. updated to fix corners, and only boundary as potentials
