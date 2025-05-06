@@ -62,8 +62,8 @@ private:
     std::map<int, int> map2DIdToPatch;
     std::vector<std::vector<int> > perPatch2DVert;
 //    std::vector<MatrixXd> oldArapGuessesPerPatch;
-    std::vector<MatrixXd> patch2DVertices;
-    std::vector<MatrixXi> patch2DFaces;
+    std::vector<MatrixXd> patch2DVertices, patch3DVertices;
+    std::vector<MatrixXi> patch2DFaces, patch3DFaces;
     std::unordered_set<int> globalBoundary;
     VectorXi globalBoundaryVector;
 
@@ -102,6 +102,19 @@ private:
      this is imprecise but much faster and acc to paper works fine in practice*/
     void solveCollisionConstraint();
     void findGroundPoints(MatrixXd& groundPositions,MatrixXd& groundAngles,  MatrixXd& goalPositions);
+    void get3DPatches(std::vector<MatrixXd>& patchVert, std::vector<MatrixXi>& patchFaces){
+        int size = perPatch2DVert.size();
+        patchVert.resize(size);
+        patchFaces.resize(size);
+        for(int i = 0 ; i<size; i++){
+            patchFaces[i].resize(patch3DFaces[i].rows(), patch3DFaces[i].cols());
+            patchFaces[i]= patch3DFaces[i];
+
+            patchVert[i].resize(patch3DVertices[i].rows(), patch3DVertices[i].cols());
+            patchVert[i] = patch3DVertices[i];
+        }
+    }
+
     void get2DPatches(std::vector<MatrixXd>& patchVert, std::vector<MatrixXi>& patchFaces){
         int size = perPatch2DVert.size();
         patchVert.resize(size);
@@ -132,6 +145,7 @@ public:
 //    void Solve(int num_ite = 50, int sub_step = 5);
     bool Solve(int num_ite , int sub_step, MatrixXd& updated3D, MatrixXd& color,
                vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
+               vector<MatrixXd>& patches3DV, vector<MatrixXi>& patches3DF,
                double maxAllowed_AverageStretch ,
                double maxAllowed_Stretch ,
                double maxAllowed_DistanceFromPosition
@@ -243,6 +257,8 @@ cout<<"adjacency matrix done"<<endl;
         numPatches = perIdxComponent.maxCoeff()+1;
         patch2DVertices.resize(numPatches);
         patch2DFaces.resize(numPatches);
+        patch3DVertices.resize(numPatches);
+        patch3DFaces.resize(numPatches);
         cout<<"we have a total of "<<numPatches<<" patches"<<endl;
 
         Eigen::VectorXd sqrD;

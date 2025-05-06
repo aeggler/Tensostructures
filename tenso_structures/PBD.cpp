@@ -229,6 +229,7 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   // Step 1 extract the mesh
   MatrixXd VpatchI;
   extract_submesh(V, F, patch, VpatchI, FpatchI, mapPatchToFull);
+  // clearly vpatchi and fpatchi are the 3d mesh of the subpatch
   MatrixXd extractedEdgeLengths;
   igl::edge_lengths(VpatchI, FpatchI, extractedEdgeLengths);
   double avgOrig =
@@ -288,6 +289,9 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   // update the saved guess
   patch2DVertices[i] = VpatchIMapped;
   patch2DFaces[i] = FpatchI;
+  patch3DFaces[i] = FpatchI;
+  patch3DVertices[i] = VpatchI;
+
 
   MatrixXd patchMappedTemp;
   patchMappedTemp.resize(VpatchIMapped.rows(), 3);
@@ -593,6 +597,7 @@ bool PBD::Solve(int num_ite,
                 int sub_step,
                 MatrixXd&updated3D, MatrixXd& color,
                 vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
+                vector<MatrixXd>& patches3DV, vector<MatrixXi>& patches3DF,
                 double maxAllowed_AverageStretch,
                 double maxAllowed_Stretch,
                 double maxAllowed_DistanceFromPosition
@@ -611,6 +616,7 @@ bool PBD::Solve(int num_ite,
     updated3D = computeStressAndVisualize(global_iteration,color);
 
   }
+  get3DPatches(patches3DV, patches3DF);
   get2DPatches(patches2DV, patches2DF);
   return analyzeDistortion(maxAllowed_AverageStretch,
                       maxAllowed_Stretch,

@@ -934,15 +934,15 @@ bool MakeDevelopable() {
               MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
 
   // testPBD.Solve(50, 5);
-  vector<MatrixXd> patches2DV;
-  vector<MatrixXi> patches2DF;
+  vector<MatrixXd> patches2DV, patches3DV;
+  vector<MatrixXi> patches2DF, patches3DF;
   MatrixXd updatedVin3D;
   MatrixXd distortionPerFace; // dimension: #faces x 1, max stress per face
 
   // //        testPBD.get2DPatches(patchesV, patchesF);
   bool passedCondition = testPBD.Solve(
       devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
-      patches2DV, patches2DF, devel_maxAllowed_AverageStretch,
+      patches2DV, patches2DF,patches3DV, patches3DF, devel_maxAllowed_AverageStretch,
       devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
   devRestLengths = testPBD.getRestLengths();
   // then update the 3D
