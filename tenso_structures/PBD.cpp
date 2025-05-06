@@ -22,6 +22,7 @@
 #include <numeric>
 #include <unordered_map>
 #include <unordered_set>
+#include <igl/writeOBJ.h>
 
 double cotTheta(const Eigen::Matrix<double, 3, 1, Eigen::DontAlign> &v,
                 const Eigen::Matrix<double, 3, 1, Eigen::DontAlign> &w) {
@@ -96,7 +97,18 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
                 currentStretch(i, j) = 0;
                 continue;
             }
-          assert(restLengths(i, j) > 1e-5);
+          if(restLengths(i, j) < 1e-5) {
+              cout<<"***********"<<endl;
+              cout <<"face "<< i<<" rest length is too small in analyze " << restLengths(i, j) << endl;
+              cout<<j<<" but also currently we have "<<currentEdgeLengths(i, j)<<endl;
+              if(currentEdgeLengths(i, j) < 1e-5) {
+                  currentStretch(i, j) = 0;
+
+              }
+
+              continue;
+          }
+          assert(restLengths(i, j) > 1e-9);
           // consistent computation with mapping computation
           // centered around 1 if no stretch-> 0
           currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) - 1;
@@ -134,6 +146,7 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
   bool distanceThereshold = maxDist<maxAllowed_DistanceFromPosition;
   bool averageStretch = avg<maxAllowed_AverageStretch;
   bool maxStretch = maxRelDistortion<maxAllowed_Stretch;
+  cout<<"returning from  analyze distortion"<<endl;
   return (distanceThereshold && averageStretch && maxStretch);
 
 }
@@ -144,6 +157,7 @@ void PBD::edgeLengthsUpdate(int globIteration) {
   int maxDistortionIndex1, maxDistortionIndex2;
   MatrixXd currentLengths;
   igl::edge_lengths(V, F, currentLengths);
+//  igl::writeOBJ("currentLengths.obj", V, F);
   restLengths.setZero();
   std::vector<double> relDistortionsVec;
   for (int i = 0; i < numPatches; i++) {
@@ -165,6 +179,30 @@ void PBD::edgeLengthsUpdate(int globIteration) {
         std::vector<pair<int, int>> faces = edgeToBothFaces[make_pair(v0, v1)];
         bool globalBound =
             (globalBoundary.contains(v0) && globalBoundary.contains(v1));
+        if(globalBound){// check if the vertices are one after the other, if there is a corner in between it is not a boundary edge
+            int bgOf1 = -1; int bgOf2 = -1;
+            for(int i = 0; i<globalBoundaryVector.size(); i++){
+                if(globalBoundaryVector(i) == v0 ){
+                    if(bgOf1 != -1){
+                        cout<<"ERROR: two global boundaries for one vertex "<<v0<<endl;
+                    }
+                    bgOf1 = i;
+                }
+                if(globalBoundaryVector(i) == v1 ){
+                    if(bgOf2 != -1){
+                        cout<<"ERROR: two global boundaries for one vertex "<<v1<<endl;
+                    }
+                    bgOf2 = i;
+                }
+            }
+            if(abs(bgOf2-bgOf1)<=1|| abs(bgOf2-bgOf1) == globalBoundaryVector.size()-1){
+                //we are fine
+
+            }else{
+                // it is not a boundary edge
+                globalBound = false;
+            }
+        }
         pair<int, int> faceAndIndex1 = faces[0];
 
         assert(faceAndIndex1.first < currentLengths.rows() &&
@@ -191,19 +229,34 @@ void PBD::edgeLengthsUpdate(int globIteration) {
         // avoid summing twice
         relDistortionsVec.push_back(relDistortion);
         distortionSum += factor * abs(diff);
-
+//        if ( faceAndIndex1.first ==0 && faceAndIndex1.second==0) {
+//            cout<<i<<" computed length is "<<(edgeLengths2D(j, (c + 2) % 3))<<" from face "<<j<<" and edge index "<<(c+2)%3<<endl;
+//        }
         restLengths(faceAndIndex1.first, faceAndIndex1.second) +=
             factor * (edgeLengths2D(j, (c + 2) % 3));
+//          if (faceAndIndex1.first ==0 && faceAndIndex1.second==0) {
+//            cout<<i<<" rest length is "<<restLengths(faceAndIndex1.first, faceAndIndex1.second)<<" from face "<<faceAndIndex1.first<<" and edge index "<<faceAndIndex1.second<<endl;
+//          }
         if (!globalBound) {
           pair<int, int> faceAndIndex2 = faces[1];
-          assert(faceAndIndex2.first < currentLengths.rows() &&
-                 faceAndIndex2.second < 3);
+          assert(faceAndIndex2.first < currentLengths.rows() && faceAndIndex2.second < 3);
+          // wensure that full face first and index 2+1 and 2+2 are equal to v0 v1 , else we hav ea  mapping problem
+//          if(faceAndIndex2.first ==0 && faceAndIndex2.second==0) {
+//            cout<<i<<" other side computed length is "<<(edgeLengths2D(j, (c + 2) % 3))<<" from face "<<j<<" and edge index "<<(c+2)%3<<endl;
+//            cout<<"face and index 2: "<<faceAndIndex2.first<<" "<<faceAndIndex2.second<<endl;
+//            cout<<"the full indices are "<<v0<<" "<<v1<<endl;
+//            cout<<"while the first were "<<faceAndIndex1.first<<" "<<faceAndIndex1.second<<endl;
+//          }
           restLengths(faceAndIndex2.first, faceAndIndex2.second) +=
               factor * (edgeLengths2D(j, (c + 2) % 3));
         }
       }
     }
+//      cout<<"after patch "<<i<<" rest lenght of 0, 0 is after patches loop  "<<restLengths(0, 0)<<endl;
+
   }
+
+//  cout<<"rest lenght of 0, 0 is after patches loop  "<<restLengths(0, 0)<<endl;
   auto const count = static_cast<double>(relDistortionsVec.size());
   double avg =
       std::reduce(relDistortionsVec.begin(), relDistortionsVec.end()) / count;
@@ -229,6 +282,7 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   // Step 1 extract the mesh
   MatrixXd VpatchI;
   extract_submesh(V, F, patch, VpatchI, FpatchI, mapPatchToFull);
+//  igl::writeOBJ("V"+ to_string(i)+"patchI.obj", VpatchI, FpatchI);
   // clearly vpatchi and fpatchi are the 3d mesh of the subpatch
   MatrixXd extractedEdgeLengths;
   igl::edge_lengths(VpatchI, FpatchI, extractedEdgeLengths);
@@ -266,7 +320,8 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
     VpatchIMapped = patch2DVertices[i];
   }
 
-  // Step 3: Setup ARAP
+
+    // Step 3: Setup ARAP
   igl::ARAPData arap_data;
   arap_data.max_iter = 50;             // Number of ARAP iterations
   Eigen::VectorXi vert_constraints(3); // No constraints
@@ -288,7 +343,8 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   }
   // update the saved guess
   patch2DVertices[i] = VpatchIMapped;
-  patch2DFaces[i] = FpatchI;
+
+    patch2DFaces[i] = FpatchI;
   patch3DFaces[i] = FpatchI;
   patch3DVertices[i] = VpatchI;
 
@@ -297,7 +353,10 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   patchMappedTemp.resize(VpatchIMapped.rows(), 3);
   patchMappedTemp.setZero();
   patchMappedTemp.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
-  igl::edge_lengths(patchMappedTemp, FpatchI, edgeLengths2D);
+//    igl::writeOBJ("V"+ to_string(i)+"patchIMapped.obj", patchMappedTemp, FpatchI);
+
+    igl::edge_lengths(patchMappedTemp, FpatchI, edgeLengths2D);
+//    cout<<"checking after mapping function "<<edgeLengths2D.row(1305)<<endl;
 }
 
 MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
@@ -315,7 +374,18 @@ MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
         currentStretch(i, j) = 0;
         continue;
       }
-      assert(restLengths(i, j) > 1e-5);
+      if(restLengths(i, j) < 1e-5) {
+        cout << i<< ", "<<j<<" rest length is too small in computing stress and visualizing " << restLengths(i, j) << endl;
+        cout<<"but also currently we have "<<currentEdgeLengths(i, j)<<endl;
+        if(currentEdgeLengths(i, j) < 1e-5) {
+            currentStretch(i, j) = 0;
+//            } else {
+//            currentStretch(i, j) = 1;
+        }
+
+          continue;
+      }
+      assert(restLengths(i, j) > 1e-9);
       // consisten computation with mapping computation
       currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) -
                              1; // centered around 1 if no stretch-> 0
@@ -413,11 +483,15 @@ MatrixXd PBD::timeStep() {
   //    init_stretchUV();
   //(9)-(11), the loop should be repeated several times per timestep (according
   //to Jan Bender)
-  for (int i = 0; i < 1; i++) { //} num_const_iterations; i++){
+
+  int num_const_iterations = 5;
+  for (int i = 0; i <  num_const_iterations; i++){
     solveBendingConstraint();
     solveStretchConstraint();
+
     //        solveConstrainedVertices();
     solveConstrainedVerticesOnBoundary();
+
   }
   //    t.printTime(" solved all iterations  ");
   // (13) velocity and position update
@@ -555,12 +629,17 @@ bool PBD::solve_DistanceConstraint(int v0, int v1, Vector3d &corr0,
     swap(v0, v1);
     swaped = true;
   }
+
   // edge to face and index might be wrong ! todo
   if (edgeToFaceAndIndex.find(make_pair(v0, v1)) == edgeToFaceAndIndex.end()) {
     cout << "error face for update not found" << endl;
     exit(1);
   }
   pair<int, int> faceIndex = edgeToFaceAndIndex[make_pair(v0, v1)];
+    if(restLengths(faceIndex.first, faceIndex.second) < 1e-5) {
+        cout << faceIndex.first<<" "<< faceIndex.second<<"error rest length is too small " << restLengths(faceIndex.first, faceIndex.second) << endl;
+//    exit(1);
+    }
 
   corr = distanceStiffness * n *
          (d - restLengths(faceIndex.first, faceIndex.second)) / 2;
@@ -604,15 +683,17 @@ bool PBD::Solve(int num_ite,
                 )
 {
   int global_iteration =0;
-  for (size_t s = 0; s < num_ite; s++) {
+  for (size_t s = 0; s <num_ite; s++) {
       cout<<"iteration "<<s<<endl;
      global_iteration++;
     // every few iteration update the 2D map
     if ((global_iteration % sub_step) == 1){
         edgeLengthsUpdate(global_iteration);
+        cout<<restLengths.row(4648)<<" the row of 4648 directly after update "<<endl;
     }
     timeStep();
-
+    cout<<restLengths.row(4648)<<" the row of 4648"<<endl;
+//    igl::writeOBJ("VAfterTimeSTep_"+ to_string(global_iteration)+".obj", V, F);
     updated3D = computeStressAndVisualize(global_iteration,color);
 
   }

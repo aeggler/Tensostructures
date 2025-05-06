@@ -185,12 +185,25 @@ public:
         numFace = F.rows();
         E = extractEdges(F);
 cout<<"binary search and create the edge list"<<endl;
-        VectorXi globB;
+        vector<vector<int>> globB;
         igl::boundary_loop(F, globB);
+        int globbsize= 0 ;
         for(int i=0; i<globB.size(); i++){
-            globalBoundary.insert(globB(i));
+            globbsize += globB[i].size();
         }
-        globalBoundaryVector = globB;
+        globalBoundaryVector.resize(globbsize);
+        int count   = 0;
+
+        for(int i=0; i<globB.size(); i++){
+            globbsize += globB[i].size();
+            for(int j=0; j<globB[i].size(); j++){
+                globalBoundary.insert(globB[i][j]);
+                globalBoundaryVector(count) = globB[i][j];
+                count++;
+            }
+
+        }
+
 cout<<"binary search boundary done"<<endl;
         vel = MatrixXd::Zero(numVert, 3);
         p = V;
@@ -223,6 +236,7 @@ cout<<"created edge list"<<endl;
 cout<<"init bending constraints done"<<endl;
         for(int i = 0 ; i<F.rows(); i++){
             for(int j = 0 ; j<3; j++){
+
                 int v0= F(i, j);
                 int v1 = F(i, (j+1)%3);
                 if(v1<v0) swap(v0, v1);
@@ -238,6 +252,10 @@ cout<<"init bending constraints done"<<endl;
 
                     std::vector<std::pair<int, int> > content = edgeToBothFaces[make_pair(v0, v1)];
                     content.push_back(make_pair(i, (j+2)%3));
+                    assert(content.size()<=2);
+                    if(i==0 && 0==((j+2)%3)){
+                        cout<<"are we sure it is face 0 idx 0 if the verts are "<<v0<<" and "<<v1<<endl;
+                    }
                     edgeToBothFaces[make_pair(v0, v1)] = content;
                 }
 
