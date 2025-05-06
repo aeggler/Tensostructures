@@ -54,6 +54,7 @@
 // #include "tenso_structures/fast_linear_tenso.h"
 #include "tenso_structures/membrane_solver.h"
 
+#include "svg_exporter.h"
 #include <mesh_create.h>
 #include <mesh_subdivide.h>
 #include <outline_packer.h>
@@ -434,6 +435,29 @@ void SaveScenario() {
     std::cout << "ERROR SAVING  FILE " << std::endl;
     exit(0);
   }
+}
+
+void SaveSVG() {
+  assert(!PathMesh.empty());
+  std::string PathSVG =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathSVG += std::string("_layout.svg");
+  SvgExporter<ScalarType>::SVGParameters Param;
+  Param.out_file = PathSVG;
+
+  Param.border_size = TriMeshBoxUV.Diag()*0.05;
+  Param.border_sheet =  TriMeshBoxUV.Diag()*0.1;
+  Param.text_size =  TriMeshBoxUV.Diag()*0.025;
+  Param.text_dist = TriMeshBoxUV.Diag()*0.0125;
+  Param.strokeCut = TriMeshBoxUV.Diag()*0.005;
+  Param.strokeIntern = TriMeshBoxUV.Diag()*0.005;
+  Param.add_calibration_quad = true;
+  Param.rearrange = true;
+  Param.add_ruling_lines = false;
+
+  SvgExporter<ScalarType>::ExportPolyline(
+      AssembledPatches_Split3D, AssembledPatches_SplitUV,
+      AssembledPatches_Connectivity, AssembledPatches_Connectivity, Param);
 }
 
 // Eigen::MatrixXd _subV;
@@ -949,6 +973,77 @@ double devel_maxAllowed_AverageStretch = 0.04;
 double devel_maxAllowed_Stretch = 0.30;
 double devel_maxAllowed_DistanceFromPosition = 5.0;
 
+// bool MakeDevelopable() {
+
+//   if (MOut.subV.rows() == 0) {
+//     std::cout << "No data for simulation submesh! Will crash, sorry..."
+//               << std::endl;
+//     return false;
+//   }
+
+//   PBD testPBD(MOut.V, MOut.F, MOut.boundarySet, MOut.anchorVert, MOut.subV,
+//               MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
+
+//   // testPBD.Solve(50, 5);
+//   vector<MatrixXd> patches2DV, patches3DV;
+//   vector<MatrixXi> patches2DF, patches3DF;
+//   MatrixXd updatedVin3D;
+//   MatrixXd distortionPerFace; // dimension: #faces x 1, max stress per face
+
+//   // //        testPBD.get2DPatches(patchesV, patchesF);
+//   bool passedCondition = testPBD.Solve(
+//       devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
+//       patches2DV, patches2DF,patches3DV, patches3DF, devel_maxAllowed_AverageStretch,
+//       devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
+//   devRestLengths = testPBD.getRestLengths();
+//   // then update the 3D
+//   std::vector<std::vector<int>> SolvedFaces;
+//   EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D,
+//                                              MOut.SolvedPos, SolvedFaces);
+
+//   assert(patches2DV.size() == patches2DF.size());
+//   assert(patches3DV.size() == patches2DF.size());
+
+//   // VertPosSplitUV.clear();
+//   // ConnectivitySplit.clear();
+//   PatchesUV.clear();
+//   Patches3D.clear();
+//   PatchesConnectivity.clear();
+
+//   AssembledPatches_SplitUV.clear();
+//   AssembledPatches_Split3D.clear();
+//   AssembledPatches_Connectivity.clear();
+// // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
+  
+//   int NumPatches=patches2DV.size();
+//   PatchesUV.resize(patches2DV.size());
+//   Patches3D.resize(patches2DV.size());
+//   PatchesConnectivity.resize(patches2DV.size());
+
+//   for (size_t i = 0; i < patches2DV.size(); i++) {
+//     EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i], patches2DV[i],
+//                                                PatchesUV[i], PatchesConnectivity[i]);
+
+//     AppendMesh<ScalarType>(AssembledPatches_SplitUV, AssembledPatches_Connectivity, 
+//                           PatchesUV[i], PatchesConnectivity[i]);
+//   }
+
+//   TriMeshBoxUV.Init(AssembledPatches_SplitUV);
+
+//   Geo::OutlinePacker<ScalarType> OPack;
+//   OPack.Pack(AssembledPatches_SplitUV, 
+//              AssembledPatches_Connectivity, 
+//              TriMeshBoxUV.Diag() / 100);
+
+
+//   Geo::getFFAdjacency(AssembledPatches_Connectivity, NextFSplit, NextESplit);
+//   // WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
+//   //  //          Geo::convertEigenToGeo(;
+//   //  cout << "Did we satisfy the conditions? " << passedCondition << endl;
+//   HasUVMapping = true;
+//   return true;
+// }
+
 bool MakeDevelopable() {
 
   if (MOut.subV.rows() == 0) {
@@ -969,8 +1064,9 @@ bool MakeDevelopable() {
   // //        testPBD.get2DPatches(patchesV, patchesF);
   bool passedCondition = testPBD.Solve(
       devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
-      patches2DV, patches2DF,patches3DV, patches3DF, devel_maxAllowed_AverageStretch,
-      devel_maxAllowed_Stretch, devel_maxAllowed_DistanceFromPosition);
+      patches2DV, patches2DF, patches3DV, patches3DF,
+      devel_maxAllowed_AverageStretch, devel_maxAllowed_Stretch,
+      devel_maxAllowed_DistanceFromPosition);
   devRestLengths = testPBD.getRestLengths();
   // then update the 3D
   std::vector<std::vector<int>> SolvedFaces;
@@ -989,28 +1085,40 @@ bool MakeDevelopable() {
   AssembledPatches_SplitUV.clear();
   AssembledPatches_Split3D.clear();
   AssembledPatches_Connectivity.clear();
-// std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
-  
-  int NumPatches=patches2DV.size();
+  // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
+
+  int NumPatches = patches2DV.size();
   PatchesUV.resize(patches2DV.size());
   Patches3D.resize(patches2DV.size());
   PatchesConnectivity.resize(patches2DV.size());
 
   for (size_t i = 0; i < patches2DV.size(); i++) {
-    EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i], patches2DV[i],
-                                               PatchesUV[i], PatchesConnectivity[i]);
+    EigenInterface<ScalarType>::GetTriMeshData(
+        patches2DF[i], patches2DV[i], PatchesUV[i], PatchesConnectivity[i]);
 
-    AppendMesh<ScalarType>(AssembledPatches_SplitUV, AssembledPatches_Connectivity, 
-                          PatchesUV[i], PatchesConnectivity[i]);
+    AppendMesh<ScalarType>(AssembledPatches_SplitUV,
+                           AssembledPatches_Connectivity, PatchesUV[i],
+                           PatchesConnectivity[i]);
+
+    EigenInterface<ScalarType>::GetTriMeshData(
+        patches3DF[i], patches3DV[i], 
+        Patches3D[i], 
+        PatchesConnectivity[i]);
+
+    AssembledPatches_Split3D.insert(AssembledPatches_Split3D.end(),
+                                    Patches3D[i].begin(), Patches3D[i].end());
+
+    // AppendMesh<ScalarType>(AssembledPatches_Split3D,
+    //                        AssembledPatches_Connectivity,
+    //                        Patches3D[i],
+    //                        PatchesConnectivity[i]);
   }
 
   TriMeshBoxUV.Init(AssembledPatches_SplitUV);
 
   Geo::OutlinePacker<ScalarType> OPack;
-  OPack.Pack(AssembledPatches_SplitUV, 
-             AssembledPatches_Connectivity, 
+  OPack.Pack(AssembledPatches_SplitUV, AssembledPatches_Connectivity,
              TriMeshBoxUV.Diag() / 100);
-
 
   Geo::getFFAdjacency(AssembledPatches_Connectivity, NextFSplit, NextESplit);
   // WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
@@ -1285,6 +1393,7 @@ void SetToolBar() {
       SaveField();
       SaveTensoStructure();
       SaveScenario();
+      SaveSVG();
     }
     // if (ImGui::Button("Save Mesh")) {
     //   SaveMesh();
