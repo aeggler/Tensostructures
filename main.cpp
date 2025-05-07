@@ -219,7 +219,7 @@ std::vector<Geo::Point3<ScalarType>> VertNormalsAnchor;
 void InitAnchMesh() {
   AnchorPos.clear();
   AnchorFaces.clear();
-  ScalarType sizeAnch = MeshBox.Diag() * 0.01;
+  ScalarType sizeAnch = MeshBox.Diag() * 0.005;
 
   for (size_t i = 0; i < MOut.FixedTenso.size(); i++) {
     int IndexFix = MOut.FixedTenso[i];
@@ -1292,12 +1292,13 @@ void SetToolBar() {
       }
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
+        assert(MOut.SolvedPos.size()==VertPos.size());
         if (tenso_condition) {
           showSolved = true;
           has_tenso = true;
           showCross = false;
           showSing = false;
-
+          
           ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
                          VertNormalsSolved);
 

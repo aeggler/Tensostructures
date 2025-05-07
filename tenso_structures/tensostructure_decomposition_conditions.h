@@ -114,9 +114,9 @@ public:
         (PatchM.HasMultipleSingularities(IndexPatch)))
       return false;
 
-    if ((match_sing_cond) && 
-      (!PatchM.MatchSingularity(IndexPatch)))
-      return false;
+    // if ((match_sing_cond) && 
+    //   (!PatchM.MatchSingularity(IndexPatch)))
+    //   return false;
     
     if ((MaxSides>0)&&(PatchM.NumSides(IndexPatch)>MaxSides))return false;
 
@@ -166,11 +166,7 @@ public:
       InSolvable &= SolvablePatch(PatchM, i);
     }
 
-    DData.SolvedVertDistances.clear();
-    DData.SolvedFaceDistances.clear();
-    DData.SolvedVertDistances.resize(TargetPos3D.size(), MaxErr);
-    DData.SolvedFaceDistances.resize(Faces.size(), MaxErr);
-
+  
     if (!InSolvable)
       return false;
 
@@ -188,9 +184,16 @@ public:
     //   MembraneOutput &MOut, bool& secondItFixAnchor)
 
     bool FixCorn = true;
+    
     MembraneSolver<ScalarType>::SolveTenso(
         TargetPos3D, Faces, Boundary, BoundaryVerts, MParam, MOut, FixCorn);
+    
+    DData.SolvedVertDistances.clear();
+    DData.SolvedFaceDistances.clear();
+    DData.SolvedVertDistances.resize(TargetPos3D.size(), MaxErr);
+    DData.SolvedFaceDistances.resize(Faces.size(), MaxErr);
 
+    assert(MOut.SolvedPos.size()==TargetPos3D.size());
     // SolvedPos3D=MOut.SolvedPos;
 
     for (size_t i = 0; i < MOut.SolvedPos.size(); i++)
@@ -247,6 +250,8 @@ public:
 
     if (DData.SolvedFaceDistances.size() == 0)
       return false;
+    
+      assert(MOut.SolvedPos.size()==TargetPos3D.size());
 
     std::vector<ScalarType> FaceV;
     GetPerFaceScalar(PatchM, IndexPatch, FaceV);
@@ -266,6 +271,9 @@ public:
     MaxDistortion = _MaxDistortion;
     // MaxSides=_MaxSides;
   }
+
+  bool Mandatory()const override
+  {return true;}
 
   TensostructuresCondition(
       std::vector<Geo::Point3<ScalarType>> &_TargetPos3D,
