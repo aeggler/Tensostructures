@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+
 #ifdef __APPLE__
 #define GL_SILENCE_DEPRECATION
 #endif
@@ -51,6 +52,7 @@
 #include "tenso_structures/tensostructure_decomposition_conditions.h"
 // tenso structures stuff
 #include "tenso_structures/BoundaryRopesOpt.h"
+#include "tenso_structures/createCrystal.h"
 #include "tenso_structures/PBD.h"
 // #include "tenso_structures/fast_linear_tenso.h"
 #include "tenso_structures/membrane_solver.h"
@@ -1431,6 +1433,8 @@ void SetToolBar() {
       }
     }
   }
+    ImGui::Separator();
+
   ImGui::Separator();
   if (ImGui::CollapsingHeader("Save")) {
     if (ImGui::Button("SAVE ALL")) {
@@ -1456,6 +1460,17 @@ void SetToolBar() {
     //   SaveFeatures();
     // }
   }
+    if(ImGui::CollapsingHeader("compute crystal structure AFTER SAVE")) {
+        if (ImGui::Button("start compute  ")){
+            cout<<"start compute crystal structure"<<endl;
+            cout<<"ATTENTION WE RELY   ON THE SAVED MESH! "<<endl;
+            createCrystal(MOut.FixedTenso, MOut.SolvedPos, MeshBox.Min.Z,MeshBox.Diag() * 0.1  );
+            // Mout Fixed Tenso
+            // Mout.SolvedPos for the positions and intersction points (if any, need to check )
+            // z dimension of ground plate from   ScalarType Zmin = MeshBox.Min.Z;
+
+        }
+    }
   ImGui::End();
 }
 
