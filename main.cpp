@@ -6,6 +6,7 @@
 #include <GLFW/glfw3.h>
 
 // including std libs
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -168,7 +169,7 @@ double maxConnections = 5;
 double connectionPenalty = 0.5;
 double maxHeight = 50;
 double maxForcePerRope = 2;
-
+double maxErrRatio =0.1;
 // // remeshing for Multi Res
 // Geo::TriRemParam<ScalarType> RemP;
 
@@ -563,7 +564,7 @@ void InitConditions() {
       PDeco.AddCondition(new Geo::NumSidesCondition<ScalarType>());
     }
   } else {
-    ScalarType MaxDistance = MeshBox.Diag() * 0.05;
+    ScalarType MaxDistance = MeshBox.Diag() * maxErrRatio;
     ScalarType MaxDistortion = 0.1;
     TCond.single_sing_cond = single_sing_cond;
     TCond.match_sing_cond = match_sing_cond;
@@ -1235,6 +1236,9 @@ void SetToolBar() {
       MinSides = std::max(MinSides, 2);
       MinSides = std::min(MinSides, 3);
       MaxSides = std::max(MaxSides, 5);
+      ImGui::InputDouble("Max Error (wrt BB)", &maxErrRatio);
+      maxErrRatio=std::max(maxErrRatio,0.05);
+      maxErrRatio=std::min(maxErrRatio,1.0);
       ImGui::Checkbox("Tenso Condition", &tenso_condition);
       if (tenso_condition) {
         if (ImGui::CollapsingHeader("Parameters")) {
