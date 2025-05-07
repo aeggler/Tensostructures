@@ -31,7 +31,7 @@ public:
     bool FixBorderCorners;
 
     MembraneParam() {
-      TargeFaces = 500;
+      TargeFaces = 300;
       do_remesh = true;
       useQuadConstr = false;
       SolutionGap = 0.1;

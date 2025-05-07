@@ -541,29 +541,34 @@ bool tenso_condition = true;
 int MinSides = 3;
 int MaxSides = 6;
 
-TensostructuresCondition TCond(VertPos, MOut.SolvedPos, Connectivity, MParam);
+TensostructuresCondition TCond(VertPos, Connectivity, MParam, MOut);
 
 void InitConditions() {
+
   PDeco.ClearConditions();
-  // if (single_boundary_cond)
-  PDeco.AddCondition(new Geo::SingleBoundaryCondition<ScalarType>());
-  // if (disk_like_cond)
-  PDeco.AddCondition(new Geo::DiskLikeCondition<ScalarType>());
-  // if (self_connection_cond)
-  PDeco.AddCondition(new Geo::SelfConnectingPatchCondition<ScalarType>());
-  if (single_sing_cond)
-    PDeco.AddCondition(new Geo::SingleSingularityCondition<ScalarType>());
 
-  if (match_sing_cond)
-    PDeco.AddCondition(new Geo::MathchSingularityCondition<ScalarType>());
+  if (!tenso_condition) {
+    // if (single_boundary_cond)
+    PDeco.AddCondition(new Geo::SingleBoundaryCondition<ScalarType>());
+    // if (disk_like_cond)
+    PDeco.AddCondition(new Geo::DiskLikeCondition<ScalarType>());
+    // if (self_connection_cond)
+    PDeco.AddCondition(new Geo::SelfConnectingPatchCondition<ScalarType>());
+    if (single_sing_cond)
+      PDeco.AddCondition(new Geo::SingleSingularityCondition<ScalarType>());
+    if (match_sing_cond)
+      PDeco.AddCondition(new Geo::MathchSingularityCondition<ScalarType>());
 
-  if ((MinSides > 0) || (MaxSides > 0)) {
-    PDeco.AddCondition(new Geo::NumSidesCondition<ScalarType>());
-  }
-
-  if (tenso_condition) {
-    ScalarType MaxDistance = MeshBox.Diag() * 0.01;
+    if ((MinSides > 0) || (MaxSides > 0)) {
+      PDeco.AddCondition(new Geo::NumSidesCondition<ScalarType>());
+    }
+  } else {
+    ScalarType MaxDistance = MeshBox.Diag() * 0.05;
     ScalarType MaxDistortion = 0.1;
+    TCond.single_sing_cond = single_sing_cond;
+    TCond.match_sing_cond = match_sing_cond;
+    TCond.MinSides = MinSides;
+    TCond.MaxSides = MaxSides;
     TCond.Init(MaxDistance, MaxDistortion);
     PDeco.AddCondition(&TCond);
   }
@@ -1260,8 +1265,8 @@ void SetToolBar() {
           MParam.TargeFaces = std::max(MParam.TargeFaces, 100);
           ImGui::Checkbox("Do Remesh", &MParam.do_remesh);
           ImGui::Checkbox("Use Quad Constr", &MParam.useQuadConstr);
-          //ImGui::Indent();
-          // if (ImGui::CollapsingHeader("Advanced Parameters")) {
+          // ImGui::Indent();
+          //  if (ImGui::CollapsingHeader("Advanced Parameters")) {
 
           ImGui::SliderFloat("Smoothing val", &MParam.SmoothVal, 1, 25, "%f",
                              ImGuiSliderFlags_AlwaysClamp);
@@ -1283,6 +1288,19 @@ void SetToolBar() {
       }
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
+        if (tenso_condition) {
+          showSolved = true;
+          has_tenso = true;
+          showCross = false;
+          showSing = false;
+
+          ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                         VertNormalsSolved);
+
+          PatchM.GetAllSideGlobalEdges(Boundary);
+          PatchM.GetAllCorners(BoundaryVerts);
+          InitAnchMesh();
+        }
       }
     }
   }
@@ -1307,13 +1325,15 @@ void SetToolBar() {
 
   if (has_patch) {
     if (ImGui::CollapsingHeader("TensoStructure")) {
-        ImGui::Checkbox("Second iteration fix anchors at position", &secondItFixAnchor);
+      ImGui::Checkbox("Second iteration fix anchors at position",
+                      &secondItFixAnchor);
 
-      //ImGui::Unindent();
+      // ImGui::Unindent();
       if (ImGui::Button("Tenso Position")) {
 
-          MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
-                                               BoundaryVerts, MParam, MOut, secondItFixAnchor);
+        MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
+                                               BoundaryVerts, MParam, MOut,
+                                               secondItFixAnchor);
         // SolveTenso(MParam.do_remesh, MParam.useQuadConstr);
         showSolved = true;
         has_tenso = true;
