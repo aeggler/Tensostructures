@@ -139,14 +139,14 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
   MatrixXd C;
   //        MatrixXd nonTensileVcurr = nonTensileV;// getNonTensileV();
   igl::point_mesh_squared_distance(V, nonTensileV, F, squareD, I, C);
-
+// cout<<"point mesh squared distance done"<<endl;
   double maxDist = squareD.maxCoeff();
   double distSum = squareD.sum();
 
   bool distanceThereshold = maxDist<maxAllowed_DistanceFromPosition;
   bool averageStretch = avg<maxAllowed_AverageStretch;
   bool maxStretch = maxRelDistortion<maxAllowed_Stretch;
-  cout<<"returning from  analyze distortion"<<endl;
+//  cout<<"returning from  analyze distortion"<<endl;
   return (distanceThereshold && averageStretch && maxStretch);
 
 }
@@ -689,10 +689,10 @@ bool PBD::Solve(int num_ite,
     // every few iteration update the 2D map
     if ((global_iteration % sub_step) == 1){
         edgeLengthsUpdate(global_iteration);
-        cout<<restLengths.row(4648)<<" the row of 4648 directly after update "<<endl;
+//        cout<<restLengths.row(4648)<<" the row of 4648 directly after update "<<endl;
     }
     timeStep();
-    cout<<restLengths.row(4648)<<" the row of 4648"<<endl;
+//    cout<<restLengths.row(4648)<<" the row of 4648"<<endl;
 //    igl::writeOBJ("VAfterTimeSTep_"+ to_string(global_iteration)+".obj", V, F);
     updated3D = computeStressAndVisualize(global_iteration,color);
 
