@@ -14,7 +14,7 @@
 #include <vector>
 #include <iostream>
 #include <memory>
-
+#include "igl/bounding_box_diagonal.h"
 using namespace std;
 class BoundaryNormalOptimization {
 public:
@@ -26,7 +26,8 @@ public:
             int max_boundary_points ,
             double max_connections_per_vertex ,
             double connection_penalty   // Penalty for each connection to minimize connections
-            , double maxForcePerRope, double maxHeight
+            , double maxForcePerRope,
+            double maxHeight
     ) :
             V_(V),
             F_(F),
@@ -41,6 +42,8 @@ public:
         // Extract the boundary loop
         std::vector<std::vector<int>> boundary;
         igl::boundary_loop(F_, boundary);
+        double BBdiag = igl::bounding_box_diagonal(V_);
+        maxHeight*= BBdiag;
 
         // Convert boundary to a sequence of 3D points
         std::vector<int> alsoOnBound;
@@ -194,7 +197,7 @@ public:
             for (int j = 0; j < poles; j++){
                 Eigen::Vector3d polePos = boundary_points_[j];
                 minHeightsPerVertPerPole_(i, j) = eps+ computeMinHeight(vertPos,polePos, tree, vertices_of_interest_[i], j);
-                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
+//                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
 
 //                    std::vector<std::vector<int>> boundary;
 //                    igl::boundary_loop(F_, boundary);
@@ -270,6 +273,7 @@ public:
             // Create binary variables to indicate which connections are used
             std::vector<std::vector<GRBVar>> use_connection(vertices_of_interest_.size());
 
+
             // Create variables and constraints
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
                 double lowerBound = 0;//V_(vertices_of_interest_[i], 2);
@@ -281,6 +285,12 @@ public:
                     // Binary variable indicating if this connection is used
                     use_connection[i].push_back(model.addVar(0.0, maxForcePerRope_, 0.0, GRB_CONTINUOUS,//GRB_BINARY,
                                                              "use_" + std::to_string(i) + "_" + std::to_string(j)));
+                }
+            }
+            // make sure we avoid really small values
+            for (int i = 0 ; i< vertices_of_interest_.size(); i++){
+                for (int j = 0; j < max_boundary_points_; j++) {
+                    model.addConstr(use_connection[i][j] >= 0.3, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
                 }
             }
 
@@ -393,7 +403,7 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
             model.set(GRB_IntParam_NonConvex, 2);       // Allow non-convex quadratic optimization
             model.set(GRB_DoubleParam_MIPGap, 0.05);       // Set MIP gap tolerance
             model.set(GRB_IntParam_MIPFocus, 1);        // Focus on finding feasible solutions
-            model.set(GRB_DoubleParam_TimeLimit, 150);  // Set time limit to 5 minutes
+            model.set(GRB_DoubleParam_TimeLimit, 300);  // Set time limit to 5 minutes
 
             // Optimize the model
             model.optimize();
