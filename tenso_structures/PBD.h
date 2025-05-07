@@ -253,9 +253,7 @@ cout<<"init bending constraints done"<<endl;
                     std::vector<std::pair<int, int> > content = edgeToBothFaces[make_pair(v0, v1)];
                     content.push_back(make_pair(i, (j+2)%3));
                     assert(content.size()<=2);
-                    if(i==0 && 0==((j+2)%3)){
-                        cout<<"are we sure it is face 0 idx 0 if the verts are "<<v0<<" and "<<v1<<endl;
-                    }
+
                     edgeToBothFaces[make_pair(v0, v1)] = content;
                 }
 

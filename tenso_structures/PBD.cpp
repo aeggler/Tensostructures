@@ -97,18 +97,7 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
                 currentStretch(i, j) = 0;
                 continue;
             }
-          if(restLengths(i, j) < 1e-5) {
-              cout<<"***********"<<endl;
-              cout <<"face "<< i<<" rest length is too small in analyze " << restLengths(i, j) << endl;
-              cout<<j<<" but also currently we have "<<currentEdgeLengths(i, j)<<endl;
-              if(currentEdgeLengths(i, j) < 1e-5) {
-                  currentStretch(i, j) = 0;
-
-              }
-
-              continue;
-          }
-          assert(restLengths(i, j) > 1e-9);
+          assert(restLengths(i, j) > 1e-5) ;
           // consistent computation with mapping computation
           // centered around 1 if no stretch-> 0
           currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) - 1;
@@ -181,20 +170,21 @@ void PBD::edgeLengthsUpdate(int globIteration) {
             (globalBoundary.contains(v0) && globalBoundary.contains(v1));
         if(globalBound){// check if the vertices are one after the other, if there is a corner in between it is not a boundary edge
             int bgOf1 = -1; int bgOf2 = -1;
-            for(int i = 0; i<globalBoundaryVector.size(); i++){
-                if(globalBoundaryVector(i) == v0 ){
+            for(int ii = 0; ii<globalBoundaryVector.size(); ii++){
+                if(globalBoundaryVector(ii) == v0 ){
                     if(bgOf1 != -1){
                         cout<<"ERROR: two global boundaries for one vertex "<<v0<<endl;
                     }
-                    bgOf1 = i;
+                    bgOf1 = ii;
                 }
-                if(globalBoundaryVector(i) == v1 ){
+                if(globalBoundaryVector(ii) == v1 ){
                     if(bgOf2 != -1){
                         cout<<"ERROR: two global boundaries for one vertex "<<v1<<endl;
                     }
-                    bgOf2 = i;
+                    bgOf2 = ii;
                 }
             }
+
             if(abs(bgOf2-bgOf1)<=1|| abs(bgOf2-bgOf1) == globalBoundaryVector.size()-1){
                 //we are fine
 
@@ -374,18 +364,7 @@ MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
         currentStretch(i, j) = 0;
         continue;
       }
-      if(restLengths(i, j) < 1e-5) {
-        cout << i<< ", "<<j<<" rest length is too small in computing stress and visualizing " << restLengths(i, j) << endl;
-        cout<<"but also currently we have "<<currentEdgeLengths(i, j)<<endl;
-        if(currentEdgeLengths(i, j) < 1e-5) {
-            currentStretch(i, j) = 0;
-//            } else {
-//            currentStretch(i, j) = 1;
-        }
-
-          continue;
-      }
-      assert(restLengths(i, j) > 1e-9);
+      assert(restLengths(i, j) > 1e-5);
       // consisten computation with mapping computation
       currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) -
                              1; // centered around 1 if no stretch-> 0
@@ -636,10 +615,8 @@ bool PBD::solve_DistanceConstraint(int v0, int v1, Vector3d &corr0,
     exit(1);
   }
   pair<int, int> faceIndex = edgeToFaceAndIndex[make_pair(v0, v1)];
-    if(restLengths(faceIndex.first, faceIndex.second) < 1e-5) {
-        cout << faceIndex.first<<" "<< faceIndex.second<<"error rest length is too small " << restLengths(faceIndex.first, faceIndex.second) << endl;
-//    exit(1);
-    }
+
+    assert(restLengths(faceIndex.first, faceIndex.second) > 1e-5);
 
   corr = distanceStiffness * n *
          (d - restLengths(faceIndex.first, faceIndex.second)) / 2;
