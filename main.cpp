@@ -263,8 +263,8 @@ void InitGroundMesh() {
 }
 
 void InitRopeMesh() {
-  ScalarType sizeRope = MeshBox.Diag() * 0.003;
-  ScalarType sizeLamp = MeshBox.Diag() * 0.006;
+  ScalarType sizeRope = MeshBox.Diag() * 0.0015;
+  ScalarType sizeLamp = MeshBox.Diag() * 0.01;
 
   RopedPos.clear();
   RopeFaces.clear();
@@ -272,7 +272,7 @@ void InitRopeMesh() {
   for (size_t i = 0; i < ropeVert.size() / 2; i++) {
     std::vector<Geo::Point3<ScalarType>> CylPos;
     std::vector<std::vector<int>> CylConnectivity;
-
+    
     Geo::MeshCreate<ScalarType>::OrientedCylinder(
         CylPos, CylConnectivity, 12, 12, ropeVert[i * 2], ropeVert[i * 2 + 1],
         sizeRope, true);
@@ -290,7 +290,7 @@ void InitRopeMesh() {
     lampPostVert[i * 2].Z = Zmin;
     Geo::MeshCreate<ScalarType>::OrientedCylinder(
         CylPos, CylConnectivity, 12, 12, lampPostVert[i * 2],
-        lampPostVert[i * 2 + 1], sizeRope, true);
+        lampPostVert[i * 2 + 1], sizeLamp, true);
 
     AppendMesh<ScalarType>(LampPos, LampFaces, CylPos, CylConnectivity);
   }
