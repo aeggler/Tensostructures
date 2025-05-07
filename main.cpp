@@ -83,9 +83,12 @@ bool loaded_features = false;
 // bool showCorners = false;
 bool showBoundaries = false;
 bool showSolved = false;
-
+bool ShowSymmPlane = false;
+bool UseSymmetry = false;
 typedef double ScalarType;
 ScalarType AvEdge = 0;
+
+Geo::Plane3<ScalarType> SymmetryPlane;
 
 // MESH DATA
 bool loadedMesh = false;
@@ -169,7 +172,7 @@ double maxConnections = 5;
 double connectionPenalty = 0.5;
 double maxHeight = 50;
 double maxForcePerRope = 2;
-double maxErrRatio =0.1;
+double maxErrRatio = 0.1;
 // // remeshing for Multi Res
 // Geo::TriRemParam<ScalarType> RemP;
 
@@ -215,6 +218,103 @@ std::vector<Geo::Point3<ScalarType>> AnchorPos;
 std::vector<std::vector<int>> AnchorFaces;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsAnchor;
 std::vector<Geo::Point3<ScalarType>> VertNormalsAnchor;
+
+void InitSymmetryPlane() {
+  Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
+  Geo::Point3<ScalarType> Dir(1, 0, 0);
+  SymmetryPlane.Init(Center, Dir);
+}
+
+void SplitMeshPlane() {
+  RefineMesh<ScalarType>::SplitMeshWithPlane(VertPos, Connectivity,
+                                             SymmetryPlane);
+
+  RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity, SymmetryPlane);
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
+}
+
+void ReassembleMesh() {
+  // mirror the mesh
+  int NumV0 = VertPos.size();
+
+  std::set<int> MiddleV;
+  // for (size_t i = 0; i < SplittedSeqV.size(); i++)
+  //   MiddleV.insert(SplittedSeqV[i].begin(), SplittedSeqV[i].end());
+
+  std::vector<std::vector<int>> Connectivity0 = Connectivity;
+  MirrorMesh<ScalarType>(VertPos, Connectivity, SymmetryPlane, MiddleV);
+  MirrorMesh<ScalarType>(MOut.SolvedPos, Connectivity0, SymmetryPlane, MiddleV);
+
+  std::vector<std::pair<int, int>> BoundaryMirr = Boundary;
+  std::vector<int> BoundaryVertsMirr = BoundaryVerts;
+  for (size_t i = 0; i < BoundaryMirr.size(); i++) {
+    BoundaryMirr[i].first += NumV0;
+    BoundaryMirr[i].second += NumV0;
+  }
+
+  for (size_t i = 0; i < BoundaryVerts.size(); i++)
+    BoundaryVerts[i] += NumV0;
+
+  Boundary.insert(Boundary.end(), BoundaryMirr.begin(), BoundaryMirr.end());
+
+  BoundaryVerts.insert(BoundaryVerts.end(), BoundaryVertsMirr.begin(),
+                       BoundaryVertsMirr.end());
+
+  std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>>
+      BoundaryPos;
+  std::set<Geo::Point3<ScalarType>> BoundaryVertPos;
+  for (size_t i = 0; i < Boundary.size(); i++) {
+    int IndexV0 = Boundary[i].first;
+    int IndexV1 = Boundary[i].second;
+    Geo::Point3<ScalarType> P0 = VertPos[IndexV0];
+    Geo::Point3<ScalarType> P1 = VertPos[IndexV1];
+    std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> Key(
+        std::min(P0, P1), std::max(P0, P1));
+    BoundaryPos.insert(Key);
+    
+  }
+
+  for (size_t i = 0; i < BoundaryVerts.size(); i++)
+    BoundaryVertPos.insert(VertPos[BoundaryVerts[i]]);
+
+  Boundary.clear();
+  BoundaryVerts.clear();
+
+  // then save their position
+  RemoveDuplicatedVert(VertPos, Connectivity);
+
+  for (size_t i = 0; i < Connectivity.size(); i++)
+    for (size_t j = 0; j < 3; j++) {
+      int IndexV0 = Connectivity[i][j];
+      int IndexV1 = Connectivity[i][(j + 1) % 3];
+      Geo::Point3<ScalarType> P0 = VertPos[IndexV0];
+      Geo::Point3<ScalarType> P1 = VertPos[IndexV1];
+      std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> Key(
+          std::min(P0, P1), std::max(P0, P1));
+
+      if (BoundaryPos.count(Key) > 0)
+        Boundary.push_back(std::pair<int, int>(std::min(IndexV0, IndexV1),
+                                               std::max(IndexV0, IndexV1)));
+      if (BoundaryVertPos.count(P0) > 0)
+        BoundaryVerts.push_back(IndexV0);
+      if (BoundaryVertPos.count(P1) > 0)
+        BoundaryVerts.push_back(IndexV1);
+    }
+
+  std::sort(Boundary.begin(), Boundary.end()); 
+  Boundary.erase(std::unique(Boundary.begin(), Boundary.end()), Boundary.end());
+
+  std::sort(BoundaryVerts.begin(), BoundaryVerts.end()); 
+  BoundaryVerts.erase(std::unique(BoundaryVerts.begin(), BoundaryVerts.end()), BoundaryVerts.end());
+
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+
+  ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                 VertNormalsSolved);
+  
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
+}
 
 void InitAnchMesh() {
   AnchorPos.clear();
@@ -272,7 +372,7 @@ void InitRopeMesh() {
   for (size_t i = 0; i < ropeVert.size() / 2; i++) {
     std::vector<Geo::Point3<ScalarType>> CylPos;
     std::vector<std::vector<int>> CylConnectivity;
-    
+
     Geo::MeshCreate<ScalarType>::OrientedCylinder(
         CylPos, CylConnectivity, 12, 12, ropeVert[i * 2], ropeVert[i * 2 + 1],
         sizeRope, true);
@@ -719,6 +819,7 @@ bool LoadMesh(const std::string &path) {
     VertPos0 = VertPos;
     Connectivity0 = Connectivity;
     InitGroundMesh();
+    InitSymmetryPlane();
     // DesambiguateSamePosVertices(VertPos,Connectivity,0.0001);
     return true;
     // std::cout<<"FNorm 0 "<<FaceNormals.size()<<std::endl;
@@ -911,6 +1012,8 @@ void SetRenderBar() {
   ImGui::Checkbox("Show UV", &ShowUV);
   if (!HasUVMapping)
     ShowUV = false;
+
+  ImGui::Checkbox("Draw Symm Plane", &ShowSymmPlane);
 
   if (ImGui::CollapsingHeader("MESH")) {
     ImGui::Checkbox("Draw Original", &showMesh);
@@ -1154,6 +1257,18 @@ void SetToolBar() {
 
   ImGui::Separator();
 
+  bool OldUseSymmetry = UseSymmetry;
+  ImGui::Checkbox("Use Symmetry", &UseSymmetry);
+  if ((UseSymmetry) && (!OldUseSymmetry))
+    ShowSymmPlane = true;
+
+  if (ImGui::Button("Split Symm")) {
+    SplitMeshPlane();
+  }
+  if (ImGui::Button("Reasemble")) {
+    ReassembleMesh();
+  }
+
   if (ImGui::CollapsingHeader("Field")) {
 
     // ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
@@ -1237,8 +1352,8 @@ void SetToolBar() {
       MinSides = std::min(MinSides, 3);
       MaxSides = std::max(MaxSides, 5);
       ImGui::InputDouble("Max Error (wrt BB)", &maxErrRatio);
-      maxErrRatio=std::max(maxErrRatio,0.05);
-      maxErrRatio=std::min(maxErrRatio,1.0);
+      maxErrRatio = std::max(maxErrRatio, 0.05);
+      maxErrRatio = std::min(maxErrRatio, 1.0);
       ImGui::Checkbox("Tenso Condition", &tenso_condition);
       if (tenso_condition) {
         if (ImGui::CollapsingHeader("Parameters")) {
@@ -1292,13 +1407,13 @@ void SetToolBar() {
       }
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
-        assert(MOut.SolvedPos.size()==VertPos.size());
+        assert(MOut.SolvedPos.size() == VertPos.size());
         if (tenso_condition) {
           showSolved = true;
           has_tenso = true;
           showCross = false;
           showSing = false;
-          
+
           ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
                          VertNormalsSolved);
 
@@ -1708,6 +1823,10 @@ void GLDrawMesh() {
     //                                     DrawSurface, wire, smoothshade,
     //                                     false);
   }
+
+  if (ShowSymmPlane)
+    GLDraw::glDrawPlane<ScalarType>(SymmetryPlane, MeshBox.Diag() / 2);
+
   glPopAttrib();
   //}
 
