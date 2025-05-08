@@ -290,7 +290,7 @@ public:
             // make sure we avoid really small values
             for (int i = 0 ; i< vertices_of_interest_.size(); i++){
                 for (int j = 0; j < max_boundary_points_; j++) {
-                    model.addConstr(use_connection[i][j] >= 0.3, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
+                    model.addConstr(use_connection[i][j] >= 0.2, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
                 }
             }
 

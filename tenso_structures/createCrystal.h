@@ -136,17 +136,42 @@ void createCylinderWithCaps(
     F = F_with_caps;
 }
 
-void createStructure(MatrixXd& crystalBottom, MatrixXd& crystalTop, double bbDiag){
+void createStructure(MatrixXd& crystalBottom, MatrixXd& crystalTop, double bbDiag, double minZ){
 //    double scale=  5.41802;
 //    fixedPositionsMatrix *= scale;
 
      for(int i = 0 ; i< crystalBottom.rows(); i++){
             MatrixXd  Vi; MatrixXi Fi;
-            createCylinderWithCaps(crystalBottom.row(i), crystalTop.row(i), bbDiag*0.2, 10, Vi, Fi);
-            igl::writeOBJ("cylinder of face"+to_string(i)+".obj", Vi, Fi);
+            //bbDiag*0.2
+            double radius = 4;
+            createCylinderWithCaps(crystalBottom.row(i), crystalTop.row(i),5 , 20, Vi, Fi);
+            igl::writeOBJ("cylinder_of_face"+to_string(i)+".obj", Vi, Fi);
+
+         cout<<"creating extra cylinders"<<endl;
+         MatrixXd  Vie; MatrixXi Fie;
+         VectorXd start = crystalTop.row(i);
+         VectorXd end = crystalTop.row(i);
+
+         Eigen::Vector3d dir = crystalBottom.row(i) - crystalTop.row(i);
+         double length = 0.25*dir.norm();
+         double bblen = bbDiag*0.37;
+         double lenUsed = std::min(length, bblen);
+         if(crystalTop(i,2)<= minZ+25){
+             cout<<"we are in min Z Row "<<endl;
+             lenUsed = 0.3*bbDiag;
+         }
+
+         start(0)-= bbDiag*0.5;
+         start(2) -= lenUsed;
+
+         end(0) += bbDiag*0.5;
+         end(2) -= lenUsed;
+
+         createCylinderWithCaps(start, end, radius/6, 20, Vie, Fie);
+         igl::writeOBJ("boolSubtract_"+to_string(i)+".obj", Vie, Fie);
         }
         cout<<"finished creating the cylinders"<<endl;
-
+        cout<<"finished last subtract cylinder"<<endl;
 }
 void createCrystal(std::vector<int>& FixedTenso, std::vector<Geo::Point3<double>>& SolvedPos, double minZ, double bbDiag){
     MatrixXd CrystalPointsTarget(FixedTenso.size(), 3);
@@ -162,7 +187,7 @@ void createCrystal(std::vector<int>& FixedTenso, std::vector<Geo::Point3<double>
         CrystalPointsStart(i,2) = minZ;
     }
 
-    createStructure(CrystalPointsStart, CrystalPointsTarget, bbDiag);
+    createStructure(CrystalPointsStart, CrystalPointsTarget, bbDiag, minZ);
 
 }
 

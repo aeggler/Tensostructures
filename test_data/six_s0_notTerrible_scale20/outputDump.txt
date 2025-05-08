@@ -1,0 +1,1012 @@
+683 current deviation on avg 0.517509 %, max stress in % 71.2199
+iteration 683
+684 current deviation on avg 0.517424 %, max stress in % 71.2403
+iteration 684
+685 current deviation on avg 0.517339 %, max stress in % 71.2603
+iteration 685
+686 current deviation on avg 0.517256 %, max stress in % 71.2801
+iteration 686
+687 current deviation on avg 0.517173 %, max stress in % 71.2996
+iteration 687
+688 current deviation on avg 0.51709 %, max stress in % 71.3189
+iteration 688
+689 current deviation on avg 0.517008 %, max stress in % 71.3378
+iteration 689
+690 current deviation on avg 0.516926 %, max stress in % 71.3566
+iteration 690
+691 current deviation on avg 0.516845 %, max stress in % 71.375
+iteration 691
+692 current deviation on avg 0.516764 %, max stress in % 71.3932
+iteration 692
+693 current deviation on avg 0.516685 %, max stress in % 71.4111
+iteration 693
+694 current deviation on avg 0.516607 %, max stress in % 71.4288
+iteration 694
+695 current deviation on avg 0.516529 %, max stress in % 71.4463
+iteration 695
+696 current deviation on avg 0.516451 %, max stress in % 71.4635
+iteration 696
+697 current deviation on avg 0.516374 %, max stress in % 71.4804
+iteration 697
+698 current deviation on avg 0.516298 %, max stress in % 71.4972
+iteration 698
+699 current deviation on avg 0.516223 %, max stress in % 71.5137
+iteration 699
+700 current deviation on avg 0.516148 %, max stress in % 71.53
+iteration 700
+701 current deviation on avg 0.516074 %, max stress in % 71.546
+iteration 701
+702 current deviation on avg 0.516001 %, max stress in % 71.5618
+iteration 702
+703 current deviation on avg 0.515929 %, max stress in % 71.5775
+iteration 703
+704 current deviation on avg 0.515857 %, max stress in % 71.5929
+iteration 704
+705 current deviation on avg 0.515786 %, max stress in % 71.6081
+iteration 705
+706 current deviation on avg 0.515715 %, max stress in % 71.6231
+iteration 706
+707 current deviation on avg 0.515645 %, max stress in % 71.6379
+iteration 707
+708 current deviation on avg 0.515576 %, max stress in % 71.6525
+iteration 708
+709 current deviation on avg 0.515507 %, max stress in % 71.6669
+iteration 709
+710 current deviation on avg 0.515438 %, max stress in % 71.6811
+iteration 710
+711 current deviation on avg 0.51537 %, max stress in % 71.6951
+iteration 711
+712 current deviation on avg 0.515302 %, max stress in % 71.7089
+iteration 712
+713 current deviation on avg 0.515235 %, max stress in % 71.7226
+iteration 713
+714 current deviation on avg 0.515168 %, max stress in % 71.7361
+iteration 714
+715 current deviation on avg 0.515102 %, max stress in % 71.7494
+iteration 715
+716 current deviation on avg 0.515036 %, max stress in % 71.7625
+iteration 716
+717 current deviation on avg 0.51497 %, max stress in % 71.7755
+iteration 717
+718 current deviation on avg 0.514905 %, max stress in % 71.7882
+iteration 718
+719 current deviation on avg 0.51484 %, max stress in % 71.8009
+iteration 719
+720 current deviation on avg 0.514776 %, max stress in % 71.8133
+iteration 720
+721 current deviation on avg 0.514713 %, max stress in % 71.8256
+iteration 721
+722 current deviation on avg 0.51465 %, max stress in % 71.8378
+iteration 722
+723 current deviation on avg 0.514588 %, max stress in % 71.8497
+iteration 723
+724 current deviation on avg 0.514526 %, max stress in % 71.8616
+iteration 724
+725 current deviation on avg 0.514464 %, max stress in % 71.8733
+iteration 725
+726 current deviation on avg 0.514403 %, max stress in % 71.8848
+iteration 726
+727 current deviation on avg 0.514342 %, max stress in % 71.8962
+iteration 727
+728 current deviation on avg 0.514282 %, max stress in % 71.9074
+iteration 728
+729 current deviation on avg 0.514222 %, max stress in % 71.9185
+iteration 729
+730 current deviation on avg 0.514162 %, max stress in % 71.9295
+iteration 730
+731 current deviation on avg 0.514104 %, max stress in % 71.9403
+iteration 731
+732 current deviation on avg 0.514045 %, max stress in % 71.951
+iteration 732
+733 current deviation on avg 0.513987 %, max stress in % 71.9616
+iteration 733
+734 current deviation on avg 0.513929 %, max stress in % 71.972
+iteration 734
+735 current deviation on avg 0.513871 %, max stress in % 71.9824
+iteration 735
+736 current deviation on avg 0.513813 %, max stress in % 71.9925
+iteration 736
+737 current deviation on avg 0.513756 %, max stress in % 72.0026
+iteration 737
+738 current deviation on avg 0.5137 %, max stress in % 72.0125
+iteration 738
+739 current deviation on avg 0.513644 %, max stress in % 72.0224
+iteration 739
+740 current deviation on avg 0.513588 %, max stress in % 72.0321
+iteration 740
+741 current deviation on avg 0.513534 %, max stress in % 72.0416
+iteration 741
+742 current deviation on avg 0.51348 %, max stress in % 72.0511
+iteration 742
+743 current deviation on avg 0.513426 %, max stress in % 72.0605
+iteration 743
+744 current deviation on avg 0.513373 %, max stress in % 72.0697
+iteration 744
+745 current deviation on avg 0.51332 %, max stress in % 72.0788
+iteration 745
+746 current deviation on avg 0.513268 %, max stress in % 72.0879
+iteration 746
+747 current deviation on avg 0.513216 %, max stress in % 72.0968
+iteration 747
+748 current deviation on avg 0.513166 %, max stress in % 72.1056
+iteration 748
+749 current deviation on avg 0.513116 %, max stress in % 72.1143
+iteration 749
+750 current deviation on avg 0.513066 %, max stress in % 72.1229
+iteration 750
+751 current deviation on avg 0.513016 %, max stress in % 72.1315
+iteration 751
+752 current deviation on avg 0.512967 %, max stress in % 72.1399
+iteration 752
+753 current deviation on avg 0.512918 %, max stress in % 72.1482
+iteration 753
+754 current deviation on avg 0.512869 %, max stress in % 72.1564
+iteration 754
+755 current deviation on avg 0.512821 %, max stress in % 72.1646
+iteration 755
+756 current deviation on avg 0.512773 %, max stress in % 72.1726
+iteration 756
+757 current deviation on avg 0.512725 %, max stress in % 72.1805
+iteration 757
+758 current deviation on avg 0.512678 %, max stress in % 72.1884
+iteration 758
+759 current deviation on avg 0.51263 %, max stress in % 72.1962
+iteration 759
+760 current deviation on avg 0.512584 %, max stress in % 72.2039
+iteration 760
+761 current deviation on avg 0.512538 %, max stress in % 72.2115
+iteration 761
+762 current deviation on avg 0.512493 %, max stress in % 72.219
+iteration 762
+763 current deviation on avg 0.512448 %, max stress in % 72.2264
+iteration 763
+764 current deviation on avg 0.512403 %, max stress in % 72.2337
+iteration 764
+765 current deviation on avg 0.512358 %, max stress in % 72.241
+iteration 765
+766 current deviation on avg 0.512314 %, max stress in % 72.2482
+iteration 766
+767 current deviation on avg 0.51227 %, max stress in % 72.2553
+iteration 767
+768 current deviation on avg 0.512226 %, max stress in % 72.2623
+iteration 768
+769 current deviation on avg 0.512183 %, max stress in % 72.2693
+iteration 769
+770 current deviation on avg 0.51214 %, max stress in % 72.2762
+iteration 770
+771 current deviation on avg 0.512098 %, max stress in % 72.283
+iteration 771
+772 current deviation on avg 0.512056 %, max stress in % 72.2897
+iteration 772
+773 current deviation on avg 0.512014 %, max stress in % 72.2964
+iteration 773
+774 current deviation on avg 0.511972 %, max stress in % 72.3029
+iteration 774
+775 current deviation on avg 0.511931 %, max stress in % 72.3095
+iteration 775
+776 current deviation on avg 0.51189 %, max stress in % 72.3159
+iteration 776
+777 current deviation on avg 0.511849 %, max stress in % 72.3223
+iteration 777
+778 current deviation on avg 0.511809 %, max stress in % 72.3286
+iteration 778
+779 current deviation on avg 0.511769 %, max stress in % 72.3349
+iteration 779
+780 current deviation on avg 0.511729 %, max stress in % 72.341
+iteration 780
+781 current deviation on avg 0.511689 %, max stress in % 72.3472
+iteration 781
+782 current deviation on avg 0.511649 %, max stress in % 72.3532
+iteration 782
+783 current deviation on avg 0.51161 %, max stress in % 72.3592
+iteration 783
+784 current deviation on avg 0.511571 %, max stress in % 72.3651
+iteration 784
+785 current deviation on avg 0.511532 %, max stress in % 72.371
+iteration 785
+786 current deviation on avg 0.511494 %, max stress in % 72.3768
+iteration 786
+787 current deviation on avg 0.511455 %, max stress in % 72.3826
+iteration 787
+788 current deviation on avg 0.511418 %, max stress in % 72.3883
+iteration 788
+789 current deviation on avg 0.51138 %, max stress in % 72.3939
+iteration 789
+790 current deviation on avg 0.511343 %, max stress in % 72.3995
+iteration 790
+791 current deviation on avg 0.511307 %, max stress in % 72.405
+iteration 791
+792 current deviation on avg 0.51127 %, max stress in % 72.4105
+iteration 792
+793 current deviation on avg 0.511233 %, max stress in % 72.4159
+iteration 793
+794 current deviation on avg 0.511197 %, max stress in % 72.4212
+iteration 794
+795 current deviation on avg 0.511161 %, max stress in % 72.4265
+iteration 795
+796 current deviation on avg 0.511125 %, max stress in % 72.4318
+iteration 796
+797 current deviation on avg 0.511089 %, max stress in % 72.437
+iteration 797
+798 current deviation on avg 0.511054 %, max stress in % 72.4421
+iteration 798
+799 current deviation on avg 0.511019 %, max stress in % 72.4472
+iteration 799
+800 current deviation on avg 0.510984 %, max stress in % 72.4523
+iteration 800
+
+
+Sum of distortions 19.3542, relative distortion 0.481978%
+Max relative distortion 96.8398 % , occurs between verts 305 and 1342
+
+801 current deviation on avg 0.470759 %, max stress in % 87.3156
+iteration 801
+802 current deviation on avg 0.471769 %, max stress in % 81.4215
+iteration 802
+803 current deviation on avg 0.473714 %, max stress in % 79.2493
+iteration 803
+804 current deviation on avg 0.47512 %, max stress in % 78.0846
+iteration 804
+805 current deviation on avg 0.476077 %, max stress in % 77.3388
+iteration 805
+806 current deviation on avg 0.476724 %, max stress in % 76.8332
+iteration 806
+807 current deviation on avg 0.477157 %, max stress in % 76.4779
+iteration 807
+808 current deviation on avg 0.477448 %, max stress in % 76.2204
+iteration 808
+809 current deviation on avg 0.477645 %, max stress in % 76.0302
+iteration 809
+810 current deviation on avg 0.477765 %, max stress in % 75.8889
+iteration 810
+811 current deviation on avg 0.477838 %, max stress in % 75.7843
+iteration 811
+812 current deviation on avg 0.47788 %, max stress in % 75.7082
+iteration 812
+813 current deviation on avg 0.477889 %, max stress in % 75.6542
+iteration 813
+814 current deviation on avg 0.477883 %, max stress in % 75.6179
+iteration 814
+815 current deviation on avg 0.477861 %, max stress in % 75.5956
+iteration 815
+816 current deviation on avg 0.477825 %, max stress in % 75.5847
+iteration 816
+817 current deviation on avg 0.477785 %, max stress in % 75.5831
+iteration 817
+818 current deviation on avg 0.477742 %, max stress in % 75.5891
+iteration 818
+819 current deviation on avg 0.477693 %, max stress in % 75.6014
+iteration 819
+820 current deviation on avg 0.477645 %, max stress in % 75.6188
+iteration 820
+821 current deviation on avg 0.477597 %, max stress in % 75.6405
+iteration 821
+822 current deviation on avg 0.477545 %, max stress in % 75.6657
+iteration 822
+823 current deviation on avg 0.477493 %, max stress in % 75.6939
+iteration 823
+824 current deviation on avg 0.477441 %, max stress in % 75.7246
+iteration 824
+825 current deviation on avg 0.477391 %, max stress in % 75.7573
+iteration 825
+826 current deviation on avg 0.477342 %, max stress in % 75.7917
+iteration 826
+827 current deviation on avg 0.477291 %, max stress in % 75.8274
+iteration 827
+828 current deviation on avg 0.477239 %, max stress in % 75.8643
+iteration 828
+829 current deviation on avg 0.477188 %, max stress in % 75.9021
+iteration 829
+830 current deviation on avg 0.477133 %, max stress in % 75.9406
+iteration 830
+831 current deviation on avg 0.477077 %, max stress in % 75.9797
+iteration 831
+832 current deviation on avg 0.477021 %, max stress in % 76.0192
+iteration 832
+833 current deviation on avg 0.476962 %, max stress in % 76.059
+iteration 833
+834 current deviation on avg 0.476903 %, max stress in % 76.099
+iteration 834
+835 current deviation on avg 0.476842 %, max stress in % 76.1391
+iteration 835
+836 current deviation on avg 0.476784 %, max stress in % 76.1791
+iteration 836
+837 current deviation on avg 0.476724 %, max stress in % 76.2192
+iteration 837
+838 current deviation on avg 0.476662 %, max stress in % 76.2591
+iteration 838
+839 current deviation on avg 0.476599 %, max stress in % 76.2988
+iteration 839
+840 current deviation on avg 0.476537 %, max stress in % 76.3383
+iteration 840
+841 current deviation on avg 0.476475 %, max stress in % 76.3776
+iteration 841
+842 current deviation on avg 0.476413 %, max stress in % 76.4165
+iteration 842
+843 current deviation on avg 0.47635 %, max stress in % 76.4551
+iteration 843
+844 current deviation on avg 0.476287 %, max stress in % 76.4934
+iteration 844
+845 current deviation on avg 0.476224 %, max stress in % 76.5313
+iteration 845
+846 current deviation on avg 0.476162 %, max stress in % 76.5687
+iteration 846
+847 current deviation on avg 0.476098 %, max stress in % 76.6058
+iteration 847
+848 current deviation on avg 0.476034 %, max stress in % 76.6425
+iteration 848
+849 current deviation on avg 0.47597 %, max stress in % 76.6787
+iteration 849
+850 current deviation on avg 0.475906 %, max stress in % 76.7144
+iteration 850
+851 current deviation on avg 0.475844 %, max stress in % 76.7497
+iteration 851
+852 current deviation on avg 0.475782 %, max stress in % 76.7845
+iteration 852
+853 current deviation on avg 0.47572 %, max stress in % 76.8189
+iteration 853
+854 current deviation on avg 0.475657 %, max stress in % 76.8527
+iteration 854
+855 current deviation on avg 0.475595 %, max stress in % 76.8861
+iteration 855
+856 current deviation on avg 0.475534 %, max stress in % 76.919
+iteration 856
+857 current deviation on avg 0.475473 %, max stress in % 76.9515
+iteration 857
+858 current deviation on avg 0.475414 %, max stress in % 76.9834
+iteration 858
+859 current deviation on avg 0.475354 %, max stress in % 77.0149
+iteration 859
+860 current deviation on avg 0.475294 %, max stress in % 77.0459
+iteration 860
+861 current deviation on avg 0.475235 %, max stress in % 77.0765
+iteration 861
+862 current deviation on avg 0.475176 %, max stress in % 77.1065
+iteration 862
+863 current deviation on avg 0.475118 %, max stress in % 77.1361
+iteration 863
+864 current deviation on avg 0.475059 %, max stress in % 77.1653
+iteration 864
+865 current deviation on avg 0.475 %, max stress in % 77.194
+iteration 865
+866 current deviation on avg 0.47494 %, max stress in % 77.2222
+iteration 866
+867 current deviation on avg 0.474881 %, max stress in % 77.25
+iteration 867
+868 current deviation on avg 0.474822 %, max stress in % 77.2773
+iteration 868
+869 current deviation on avg 0.474763 %, max stress in % 77.3042
+iteration 869
+870 current deviation on avg 0.474706 %, max stress in % 77.3307
+iteration 870
+871 current deviation on avg 0.474648 %, max stress in % 77.3567
+iteration 871
+872 current deviation on avg 0.47459 %, max stress in % 77.3823
+iteration 872
+873 current deviation on avg 0.474533 %, max stress in % 77.4075
+iteration 873
+874 current deviation on avg 0.474476 %, max stress in % 77.4323
+iteration 874
+875 current deviation on avg 0.474419 %, max stress in % 77.4567
+iteration 875
+876 current deviation on avg 0.474362 %, max stress in % 77.4807
+iteration 876
+877 current deviation on avg 0.474307 %, max stress in % 77.5043
+iteration 877
+878 current deviation on avg 0.474251 %, max stress in % 77.5275
+iteration 878
+879 current deviation on avg 0.474195 %, max stress in % 77.5503
+iteration 879
+880 current deviation on avg 0.474141 %, max stress in % 77.5727
+iteration 880
+881 current deviation on avg 0.474087 %, max stress in % 77.5948
+iteration 881
+882 current deviation on avg 0.474033 %, max stress in % 77.6165
+iteration 882
+883 current deviation on avg 0.47398 %, max stress in % 77.6379
+iteration 883
+884 current deviation on avg 0.473927 %, max stress in % 77.6589
+iteration 884
+885 current deviation on avg 0.473874 %, max stress in % 77.6796
+iteration 885
+886 current deviation on avg 0.473821 %, max stress in % 77.6999
+iteration 886
+887 current deviation on avg 0.473769 %, max stress in % 77.7199
+iteration 887
+888 current deviation on avg 0.473717 %, max stress in % 77.7396
+iteration 888
+889 current deviation on avg 0.473665 %, max stress in % 77.7589
+iteration 889
+890 current deviation on avg 0.473614 %, max stress in % 77.7779
+iteration 890
+891 current deviation on avg 0.473562 %, max stress in % 77.7966
+iteration 891
+892 current deviation on avg 0.473511 %, max stress in % 77.8151
+iteration 892
+893 current deviation on avg 0.47346 %, max stress in % 77.8332
+iteration 893
+894 current deviation on avg 0.473409 %, max stress in % 77.851
+iteration 894
+895 current deviation on avg 0.473358 %, max stress in % 77.8685
+iteration 895
+896 current deviation on avg 0.473307 %, max stress in % 77.8857
+iteration 896
+897 current deviation on avg 0.473258 %, max stress in % 77.9027
+iteration 897
+898 current deviation on avg 0.473209 %, max stress in % 77.9194
+iteration 898
+899 current deviation on avg 0.473161 %, max stress in % 77.9358
+iteration 899
+900 current deviation on avg 0.473113 %, max stress in % 77.952
+iteration 900
+901 current deviation on avg 0.473065 %, max stress in % 77.9678
+iteration 901
+902 current deviation on avg 0.473018 %, max stress in % 77.9835
+iteration 902
+903 current deviation on avg 0.472971 %, max stress in % 77.9989
+iteration 903
+904 current deviation on avg 0.472924 %, max stress in % 78.014
+iteration 904
+905 current deviation on avg 0.472878 %, max stress in % 78.0289
+iteration 905
+906 current deviation on avg 0.472832 %, max stress in % 78.0435
+iteration 906
+907 current deviation on avg 0.472787 %, max stress in % 78.058
+iteration 907
+908 current deviation on avg 0.472742 %, max stress in % 78.0722
+iteration 908
+909 current deviation on avg 0.472698 %, max stress in % 78.0861
+iteration 909
+910 current deviation on avg 0.472654 %, max stress in % 78.0999
+iteration 910
+911 current deviation on avg 0.472611 %, max stress in % 78.1134
+iteration 911
+912 current deviation on avg 0.472569 %, max stress in % 78.1267
+iteration 912
+913 current deviation on avg 0.472526 %, max stress in % 78.1398
+iteration 913
+914 current deviation on avg 0.472484 %, max stress in % 78.1527
+iteration 914
+915 current deviation on avg 0.472442 %, max stress in % 78.1654
+iteration 915
+916 current deviation on avg 0.4724 %, max stress in % 78.1779
+iteration 916
+917 current deviation on avg 0.472359 %, max stress in % 78.1902
+iteration 917
+918 current deviation on avg 0.472317 %, max stress in % 78.2024
+iteration 918
+919 current deviation on avg 0.472276 %, max stress in % 78.2143
+iteration 919
+920 current deviation on avg 0.472235 %, max stress in % 78.226
+iteration 920
+921 current deviation on avg 0.472196 %, max stress in % 78.2376
+iteration 921
+922 current deviation on avg 0.472157 %, max stress in % 78.249
+iteration 922
+923 current deviation on avg 0.472119 %, max stress in % 78.2602
+iteration 923
+924 current deviation on avg 0.472081 %, max stress in % 78.2712
+iteration 924
+925 current deviation on avg 0.472044 %, max stress in % 78.2821
+iteration 925
+926 current deviation on avg 0.472008 %, max stress in % 78.2928
+iteration 926
+927 current deviation on avg 0.471971 %, max stress in % 78.3034
+iteration 927
+928 current deviation on avg 0.471935 %, max stress in % 78.3137
+iteration 928
+929 current deviation on avg 0.471899 %, max stress in % 78.324
+iteration 929
+930 current deviation on avg 0.471863 %, max stress in % 78.334
+iteration 930
+931 current deviation on avg 0.471827 %, max stress in % 78.344
+iteration 931
+932 current deviation on avg 0.471792 %, max stress in % 78.3537
+iteration 932
+933 current deviation on avg 0.471757 %, max stress in % 78.3634
+iteration 933
+934 current deviation on avg 0.471722 %, max stress in % 78.3728
+iteration 934
+935 current deviation on avg 0.471687 %, max stress in % 78.3822
+iteration 935
+936 current deviation on avg 0.471652 %, max stress in % 78.3914
+iteration 936
+937 current deviation on avg 0.471618 %, max stress in % 78.4005
+iteration 937
+938 current deviation on avg 0.471584 %, max stress in % 78.4094
+iteration 938
+939 current deviation on avg 0.47155 %, max stress in % 78.4182
+iteration 939
+940 current deviation on avg 0.471517 %, max stress in % 78.4269
+iteration 940
+941 current deviation on avg 0.471483 %, max stress in % 78.4354
+iteration 941
+942 current deviation on avg 0.47145 %, max stress in % 78.4439
+iteration 942
+943 current deviation on avg 0.471416 %, max stress in % 78.4522
+iteration 943
+944 current deviation on avg 0.471383 %, max stress in % 78.4603
+iteration 944
+945 current deviation on avg 0.47135 %, max stress in % 78.4684
+iteration 945
+946 current deviation on avg 0.471318 %, max stress in % 78.4763
+iteration 946
+947 current deviation on avg 0.471286 %, max stress in % 78.4842
+iteration 947
+948 current deviation on avg 0.471254 %, max stress in % 78.4919
+iteration 948
+949 current deviation on avg 0.471223 %, max stress in % 78.4995
+iteration 949
+950 current deviation on avg 0.471192 %, max stress in % 78.507
+iteration 950
+951 current deviation on avg 0.471161 %, max stress in % 78.5144
+iteration 951
+952 current deviation on avg 0.471131 %, max stress in % 78.5217
+iteration 952
+953 current deviation on avg 0.471101 %, max stress in % 78.5289
+iteration 953
+954 current deviation on avg 0.471071 %, max stress in % 78.536
+iteration 954
+955 current deviation on avg 0.471041 %, max stress in % 78.543
+iteration 955
+956 current deviation on avg 0.471012 %, max stress in % 78.5499
+iteration 956
+957 current deviation on avg 0.470983 %, max stress in % 78.5567
+iteration 957
+958 current deviation on avg 0.470954 %, max stress in % 78.5634
+iteration 958
+959 current deviation on avg 0.470925 %, max stress in % 78.57
+iteration 959
+960 current deviation on avg 0.470896 %, max stress in % 78.5765
+iteration 960
+961 current deviation on avg 0.470868 %, max stress in % 78.5829
+iteration 961
+962 current deviation on avg 0.47084 %, max stress in % 78.5893
+iteration 962
+963 current deviation on avg 0.470812 %, max stress in % 78.5955
+iteration 963
+964 current deviation on avg 0.470784 %, max stress in % 78.6017
+iteration 964
+965 current deviation on avg 0.470757 %, max stress in % 78.6078
+iteration 965
+966 current deviation on avg 0.47073 %, max stress in % 78.6138
+iteration 966
+967 current deviation on avg 0.470703 %, max stress in % 78.6197
+iteration 967
+968 current deviation on avg 0.470676 %, max stress in % 78.6256
+iteration 968
+969 current deviation on avg 0.470649 %, max stress in % 78.6313
+iteration 969
+970 current deviation on avg 0.470622 %, max stress in % 78.637
+iteration 970
+971 current deviation on avg 0.470595 %, max stress in % 78.6426
+iteration 971
+972 current deviation on avg 0.470569 %, max stress in % 78.6482
+iteration 972
+973 current deviation on avg 0.470543 %, max stress in % 78.6536
+iteration 973
+974 current deviation on avg 0.470517 %, max stress in % 78.659
+iteration 974
+975 current deviation on avg 0.470491 %, max stress in % 78.6643
+iteration 975
+976 current deviation on avg 0.470466 %, max stress in % 78.6696
+iteration 976
+977 current deviation on avg 0.470441 %, max stress in % 78.6748
+iteration 977
+978 current deviation on avg 0.470416 %, max stress in % 78.6799
+iteration 978
+979 current deviation on avg 0.470392 %, max stress in % 78.6849
+iteration 979
+980 current deviation on avg 0.470367 %, max stress in % 78.6899
+iteration 980
+981 current deviation on avg 0.470344 %, max stress in % 78.6948
+iteration 981
+982 current deviation on avg 0.47032 %, max stress in % 78.6997
+iteration 982
+983 current deviation on avg 0.470296 %, max stress in % 78.7045
+iteration 983
+984 current deviation on avg 0.470273 %, max stress in % 78.7092
+iteration 984
+985 current deviation on avg 0.47025 %, max stress in % 78.7139
+iteration 985
+986 current deviation on avg 0.470226 %, max stress in % 78.7185
+iteration 986
+987 current deviation on avg 0.470203 %, max stress in % 78.7231
+iteration 987
+988 current deviation on avg 0.470181 %, max stress in % 78.7276
+iteration 988
+989 current deviation on avg 0.470158 %, max stress in % 78.732
+iteration 989
+990 current deviation on avg 0.470135 %, max stress in % 78.7364
+iteration 990
+991 current deviation on avg 0.470113 %, max stress in % 78.7407
+iteration 991
+992 current deviation on avg 0.470091 %, max stress in % 78.745
+iteration 992
+993 current deviation on avg 0.470069 %, max stress in % 78.7492
+iteration 993
+994 current deviation on avg 0.470047 %, max stress in % 78.7534
+iteration 994
+995 current deviation on avg 0.470025 %, max stress in % 78.7575
+iteration 995
+996 current deviation on avg 0.470003 %, max stress in % 78.7616
+iteration 996
+997 current deviation on avg 0.469982 %, max stress in % 78.7656
+iteration 997
+998 current deviation on avg 0.46996 %, max stress in % 78.7696
+iteration 998
+999 current deviation on avg 0.469939 %, max stress in % 78.7735
+iteration 999
+1000 current deviation on avg 0.469918 %, max stress in % 78.7774
+
+
+In last simulation: avg relative distortion 0.450499%
+In last simulation: Max relative distortion 78.7774 % , occurs between verts 803 and 0
+
+0
+1
+Fit Step:1
+2
+Size UV Partitions:12
+Size ComponentsV:12
+Size Translation:12
+3
+starting the computation to create ropes 
+starting the init 6990
+before clearing the boundary points 2
+25
+Boundary points: 270
+before vertices of interest was 25 now it is 9
+Set parameter Username
+Set parameter LicenseID to value 2602143
+Academic license - for non-commercial use only - expires 2025-12-19
+Boundary points: 4
+using connection penalty 0.5
+the normal would be -0.458981 -0.496875  0.736513
+but we are testing -1.4261e-05 0.000135408    0.492204
+the normal would be 0.538872 0.557463 0.631547
+but we are testing 0.0142767 0.0109367  0.451427
+the normal would be 0.141587 -0.26217 0.954578
+but we are testing -0.000839392  -0.00026483     0.490813
+the normal would be  -0.104888 -0.0141604   0.994383
+but we are testing 0.00168883 0.00137924   0.492629
+the normal would be -0.125755 -0.141379  0.981936
+but we are testing -0.00141141 5.32926e-05    0.486133
+the normal would be 0.012163 0.331778 0.943279
+but we are testing 0.000859176 -0.00402736    0.496161
+the normal would be 0.138265 0.662055 0.736591
+but we are testing -0.000244471   0.00259959     0.486305
+the normal would be   0.3805 0.339559 0.860186
+but we are testing -0.00021666  3.4718e-05    0.491898
+the normal would be  0.130082 -0.656037  0.743434
+but we are testing -0.00162435  -0.0018048    0.484888
+using norm align weight 1
+Set parameter OutputFlag to value 1
+Set parameter NonConvex to value 2
+Set parameter MIPGap to value 0.05
+Set parameter MIPFocus to value 1
+Set parameter TimeLimit to value 300
+Gurobi Optimizer version 12.0.0 build v12.0.0rc1 (mac64[arm] - Darwin 24.2.0 24C101)
+
+CPU model: Apple M3 Pro
+Thread count: 11 physical cores, 11 logical processors, using up to 11 threads
+
+Non-default parameters:
+TimeLimit  300
+MIPGap  0.05
+MIPFocus  1
+NonConvex  2
+
+Optimize a model with 332 rows, 1255 columns and 3348 nonzeros
+Model fingerprint: 0x82b3c003
+Model has 27 quadratic objective terms
+Model has 90 quadratic constraints
+Model has 9684 simple general constraints
+  9684 INDICATOR
+Model has 9 function constraints treated as nonlinear
+  9 POW
+Variable types: 171 continuous, 1084 integer (1080 binary)
+Coefficient statistics:
+  Matrix range     [1e+00, 3e+02]
+  QMatrix range    [6e-03, 2e+01]
+  QLMatrix range   [1e-01, 1e+01]
+  Objective range  [5e-01, 5e-01]
+  QObjective range [2e+00, 2e+00]
+  Bounds range     [1e+00, 3e+02]
+  RHS range        [2e-01, 5e+00]
+  QRHS range       [1e-06, 5e-01]
+  GenCon rhs range [1e-02, 6e+00]
+  GenCon coe range [1e+00, 1e+00]
+Warning: 0 <= x < 1e-10 in domain of pow(x,a) with a=-0.500.
+         Setting lower bound to 1e-10.
+Presolve added 22 rows and 0 columns
+Presolve removed 0 rows and 4 columns
+Presolve time: 0.09s
+Presolved: 29928 rows, 11035 columns, 120042 nonzeros
+Presolved model has 27 quadratic objective terms
+Presolved model has 90 bilinear constraint(s)
+Presolved model has 9 nonlinear constraint(s)
+
+Solving non-convex MINLP
+
+Variable types: 9955 continuous, 1080 integer (1080 binary)
+Performing another presolve...
+Presolve removed 25 rows and 26 columns
+Presolve time: 0.20s
+
+Root simplex log...
+
+Iteration    Objective       Primal Inf.    Dual Inf.      Time
+   64141    3.8854354e+00   3.441535e+02   0.000000e+00      5s
+  101388    4.7399203e+00   1.176495e+02   0.000000e+00     10s
+  137564    4.7671625e+00   2.213919e+02   0.000000e+00     15s
+  158151    4.9834901e+00   7.991152e+02   0.000000e+00     20s
+  176120    6.1444030e+00   3.729663e+01   0.000000e+00     25s
+  193256    6.1862468e+00   2.963336e+01   0.000000e+00     30s
+  210511    6.2258434e+00   3.424962e+01   0.000000e+00     35s
+  227409    6.2598675e+00   2.306441e+01   0.000000e+00     40s
+  244426    6.2862220e+00   2.820569e+01   0.000000e+00     45s
+  261562    6.3108147e+00   6.688640e+01   0.000000e+00     50s
+  278579    6.3340246e+00   1.909085e+01   0.000000e+00     55s
+  295596    6.3564524e+00   1.000107e+01   0.000000e+00     60s
+  312613    6.4025791e+00   1.044097e+01   0.000000e+00     65s
+  329630    6.4229972e+00   4.843803e+00   0.000000e+00     70s
+  346290    6.4340359e+00   2.895054e+00   0.000000e+00     75s
+  363069    6.4431852e+00   1.003002e+00   0.000000e+00     80s
+  379729    6.4481792e+00   6.429859e-01   0.000000e+00     85s
+  389133    4.5482924e+00   0.000000e+00   0.000000e+00     87s
+
+Root relaxation: objective 4.548292e+00, 389133 iterations, 86.33 seconds (111.32 work units)
+
+    Nodes    |    Current Node    |     Objective Bounds      |     Work
+ Expl Unexpl |  Obj  Depth IntInf | Incumbent    BestBd   Gap | It/Node Time
+
+     0     0    4.54829    0  454          -    4.54829      -     -   86s
+     0     0    4.58034    0  281          -    4.58034      -     -  107s
+     0     0    4.59703    0  303          -    4.59703      -     -  107s
+     0     0    4.60550    0  154          -    4.60550      -     -  110s
+     0     0    4.70020    0   91          -    4.70020      -     -  114s
+H    0     0                       8.3470600    4.71917  43.5%     -  117s
+     0     0    4.71917    0   88    8.34706    4.71917  43.5%     -  117s
+H    0     0                       8.3470590    4.71917  43.5%     -  117s
+H    0     0                       8.3125165    4.71917  43.2%     -  118s
+H    0     0                       8.3123300    4.71917  43.2%     -  118s
+H    0     0                       8.0628636    4.71917  41.5%     -  119s
+H    0     0                       6.7283886    4.71917  29.9%     -  120s
+     0     0    4.72012    0   97    6.72839    4.72012  29.8%     -  120s
+     0     0    4.72926    0   94    6.72839    4.72926  29.7%     -  122s
+H    0     0                       6.7283886    4.72926  29.7%     -  123s
+H    0     0                       6.7163909    4.72926  29.6%     -  123s
+H    0     0                       6.6924811    4.72926  29.3%     -  124s
+     0     0    4.72977    0  102    6.69248    4.72977  29.3%     -  129s
+     0     0    4.73189    0  102    6.69248    4.73189  29.3%     -  129s
+H    0     0                       6.6924811    4.73189  29.3%     -  133s
+     0     2    4.73189    0  102    6.69248    4.73189  29.3%     -  133s
+H    3     8                       6.6924757    4.73189  29.3%  2728  138s
+H    7    16                       6.6025689    4.73189  28.3%  3151  139s
+H    9    16                       6.5561182    4.73189  27.8%  3143  139s
+H    9    16                       6.4336025    4.73189  26.5%  3143  139s
+H   15    27                       6.4336025    4.73230  26.4%  3983  141s
+H   20    27                       6.4336022    4.73230  26.4%  3348  141s
+H   22    27                       6.4336014    4.73230  26.4%  3121  141s
+    26    45    4.73315    5   98    6.43360    4.73315  26.4%  3140  150s
+    44    81    4.73315    7   97    6.43360    4.73315  26.4%  4286  155s
+H   91   101                       6.4336013    4.73315  26.4%  2776  157s
+   106   112    4.73315   12   93    6.43360    4.73315  26.4%  2664  160s
+H  141   140                       6.4336013    4.73315  26.4%  2145  163s
+H  143   140                       6.4336012    4.73315  26.4%  2126  163s
+   187   185    4.73319   28   96    6.43360    4.73315  26.4%  1775  166s
+   229   234    4.73321   32   97    6.43360    4.73315  26.4%  1554  170s
+H  230   234                       6.4336007    4.73315  26.4%  1547  170s
+H  244   234                       6.4264525    4.73315  26.3%  1469  170s
+H  345   336                       6.4263773    4.73315  26.3%  1204  173s
+H  351   336                       6.4245039    4.73315  26.3%  1188  173s
+   510   480    4.73385   59   98    6.42450    4.73315  26.3%   931  176s
+H  512   480                       6.4243652    4.73315  26.3%   928  176s
+H  687   646                       6.4243651    4.73315  26.3%   766  179s
+H  694   646                       6.4243648    4.73315  26.3%   760  179s
+H  695   695                       6.4243631    4.73315  26.3%   760  181s
+H  759   707                       6.4243630    4.73315  26.3%   715  183s
+H  916   849                       6.4243620    4.73315  26.3%   643  184s
+   920   878    4.73469  101   99    6.42436    4.73315  26.3%   645  185s
+  1002   942    4.73507  108   93    6.42436    4.73315  26.3%   632  190s
+H 1015   959                       6.4243620    4.73315  26.3%   632  191s
+  1074  1014    4.73699  112   93    6.42436    4.73315  26.3%   637  195s
+H 1100  1043                       6.4146551    4.73315  26.2%   628  196s
+H 1125  1055                       6.4146442    4.73315  26.2%   620  198s
+  1160  1201    4.73832  121   96    6.41464    4.73315  26.2%   609  200s
+H 1320  1293                       6.4146441    4.73315  26.2%   579  201s
+H 1325  1293                       6.4146431    4.73315  26.2%   580  201s
+H 1432  1369                       6.4146431    4.73315  26.2%   565  203s
+H 1446  1369                       6.4146307    4.73315  26.2%   561  203s
+H 1561  1516                       6.4146307    4.73315  26.2%   540  204s
+H 1576  1516                       6.4146296    4.73315  26.2%   536  204s
+  1647  1527    4.76282  141   87    6.41463    4.73315  26.2%   526  206s
+H 1649  1527                       6.4146292    4.73315  26.2%   526  206s
+H 1695  1593                       6.4146292    4.73315  26.2%   515  210s
+H 1730  1604                       6.4146289    4.73315  26.2%   507  212s
+H 1741  1615                       6.4146284    4.73315  26.2%   505  214s
+  1752  1693    4.76282  146   87    6.41463    4.73315  26.2%   504  216s
+H 2209  2014                       6.4075221    4.73315  26.1%   425  219s
+  2243  2197    4.76282  191   82    6.40752    4.73315  26.1%   423  221s
+H 2255  2197                       6.4071928    4.73315  26.1%   420  221s
+H 2292  2197                       6.4059593    4.73315  26.1%   417  221s
+H 2509  2286                       6.4059337    4.73315  26.1%   393  223s
+H 2518  2286                       6.4055740    4.73315  26.1%   395  223s
+H 2534  2286                       6.4050812    4.73315  26.1%   394  223s
+  2665  2424    4.84009  223   72    6.40508    4.73315  26.1%   380  225s
+H 2689  2424                       6.4050808    4.73315  26.1%   379  225s
+H 2812  2424                       6.4050797    4.73315  26.1%   365  225s
+H 2920  2433                       6.4050730    4.73315  26.1%   356  227s
+H 2926  2433                       6.4050702    4.73315  26.1%   356  227s
+H 2940  2477                       6.4050698    4.73315  26.1%   355  229s
+H 2943  2477                       6.4050695    4.73315  26.1%   355  229s
+H 2978  2477                       6.4050685    4.73315  26.1%   351  229s
+H 3011  2477                       6.4050619    4.73315  26.1%   347  229s
+  3012  2569    4.97608  238   73    6.40506    4.73315  26.1%   347  231s
+H 3030  2569                       6.4050618    4.73315  26.1%   346  231s
+H 3128  2569                       6.4050618    4.73315  26.1%   337  231s
+H 3186  2569                       6.4050610    4.73315  26.1%   332  231s
+H 3226  2576                       6.4050610    4.73315  26.1%   329  235s
+H 3227  2576                       6.4050610    4.73315  26.1%   329  235s
+H 3229  2576                       6.4050610    4.73315  26.1%   328  235s
+H 3230  2576                       6.4050606    4.73315  26.1%   328  235s
+H 3231  2576                       6.4050591    4.73315  26.1%   328  235s
+H 3236  2574                       6.3896373    4.73315  25.9%   337  235s
+H 3262  2641                       6.3808908    4.73315  25.8%   335  238s
+H 3311  2641                       6.3808813    4.73315  25.8%   333  238s
+H 3356  2642                       6.3808274    4.73315  25.8%   329  240s
+H 3368  2642                       6.3808227    4.73315  25.8%   332  240s
+H 3381  2672                       6.3808221    4.73315  25.8%   331  243s
+  3445  2677    5.14094  270   61    6.38082    4.73315  25.8%   334  246s
+H 3462  2677                       6.3808217    4.73315  25.8%   346  246s
+  3512  2726    5.15895  271   61    6.38082    4.73315  25.8%   349  251s
+H 3516  2726                       6.3808209    4.73315  25.8%   348  251s
+H 3537  2756                       6.3808203    4.73315  25.8%   350  254s
+H 3555  2756                       6.3808188    4.73315  25.8%   348  254s
+H 3595  2827                       6.3808181    4.73315  25.8%   347  258s
+H 3615  2827                       6.3808170    4.73315  25.8%   346  258s
+  3720  2982    6.06817  289   59    6.38082    4.73315  25.8%   338  260s
+H 3767  2982                       6.3808169    4.73315  25.8%   338  260s
+  3971  3009    4.74138   10   83    6.38082    4.73315  25.8%   335  267s
+H 3979  3009                       6.3808164    4.73315  25.8%   335  267s
+  3984  3047    4.74138   11   82    6.38082    4.73315  25.8%   335  273s
+  4068  3134    4.74143   16   83    6.38082    4.73315  25.8%   345  276s
+H 4152  3134                       6.3808159    4.73315  25.8%   348  276s
+  4164  3135    4.73885   59  540    6.38082    4.73315  25.8%   349  281s
+
+Explored 4165 nodes (2213892 simplex iterations) in 300.02 seconds (405.07 work units)
+Thread count was 11 (of 11 available processors)
+
+Solution count 10: 6.38082 6.38082 6.38082 ... 6.38082
+
+Time limit reached
+Best objective 6.380815853997e+00, best bound 4.733152407727e+00, gap 25.8221%
+solved the optimization problem
+Boundary parameters (s values):
+
+Connections and heights:
+Vertex 2495:
+0  Connected to boundary at s=158 with height=13.5203 where min height would be 0.0101054 amount = 0.2
+1  Connected to boundary at s=269 with height=0 where min height would be 0.0101054 amount = 0.2
+2  Connected to boundary at s=44 with height=0.0101054 where min height would be 0.0101054 amount = 0.409861
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.0101054 amount = 0.2
+Normal would be -0.458981 -0.496875  0.736513
+Computed force is:    0.970571   -0.240815 0.000752486
+so we get a difference of : 10066.1
+
+Vertex 465:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.289504 amount = 0.2
+1  Connected to boundary at s=269 with height=18.6401 where min height would be 0.255747 amount = 0.2
+2  Connected to boundary at s=44 with height=0.0101054 where min height would be 0.203682 amount = 0.4
+3  Connected to boundary at s=117 with height=1.87507 where min height would be 0.203777 amount = 0.2
+Normal would be 0.538872 0.557463 0.631547
+Computed force is: 0.729828 0.669701 0.137302
+so we get a difference of : 9830.34
+
+Vertex 3256:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.0101054 amount = 0.334704
+1  Connected to boundary at s=269 with height=12.0731 where min height would be 0.0101054 amount = 0.2
+2  Connected to boundary at s=44 with height=2.2205 where min height would be 0.0101054 amount = 0.265296
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.0101054 amount = 0.2
+Normal would be 0.141587 -0.26217 0.954578
+Computed force is: -0.0963589  -0.860161   0.500837
+so we get a difference of : 568.655
+
+Vertex 637:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.0101054 amount = 0.269869
+1  Connected to boundary at s=269 with height=13.5592 where min height would be 0.0101054 amount = 0.2
+2  Connected to boundary at s=44 with height=1.48462 where min height would be 0.0101054 amount = 0.33013
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.0101054 amount = 0.2
+Normal would be  -0.104888 -0.0141604   0.994383
+Computed force is:  -0.07784 -0.859635  0.504944
+so we get a difference of : 478.923
+
+Vertex 2424:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.146944 amount = 0.200101
+1  Connected to boundary at s=269 with height=12.03 where min height would be 0.160771 amount = 0.20355
+2  Connected to boundary at s=44 with height=1.77308 where min height would be 0.213313 amount = 0.272265
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.126919 amount = 0.324085
+Normal would be -0.125755 -0.141379  0.981936
+Computed force is: -0.00290327 0.000109629    0.999996
+so we get a difference of : 0.43855
+
+Vertex 2169:
+0  Connected to boundary at s=158 with height=20 where min height would be 0.209785 amount = 0.2
+1  Connected to boundary at s=269 with height=0.797212 where min height would be 0.227998 amount = 0.2
+2  Connected to boundary at s=44 with height=2.13191 where min height would be 0.257654 amount = 0.2
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.294367 amount = 0.4
+Normal would be 0.012163 0.331778 0.943279
+Computed force is: 0.121845 0.853943   0.5059
+so we get a difference of : 1266.2
+
+Vertex 2934:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.25918 amount = 0.227768
+1  Connected to boundary at s=269 with height=15.7287 where min height would be 0.284259 amount = 0.2
+2  Connected to boundary at s=44 with height=2.77177 where min height would be 0.305524 amount = 0.2
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.327266 amount = 0.372232
+Normal would be 0.138265 0.662055 0.736591
+Computed force is: -0.568825  0.659009  0.492082
+so we get a difference of : 2754.66
+
+Vertex 3595:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.0101054 amount = 0.4
+1  Connected to boundary at s=269 with height=0 where min height would be 0.0101054 amount = 0.2
+2  Connected to boundary at s=44 with height=3.47436 where min height would be 0.0101054 amount = 0.2
+3  Connected to boundary at s=117 with height=1.30862 where min height would be 0.0101054 amount = 0.2
+Normal would be   0.3805 0.339559 0.860186
+Computed force is: -0.918515  0.239395  0.314676
+so we get a difference of : 10000.5
+
+Vertex 139:
+0  Connected to boundary at s=158 with height=0.0101054 where min height would be 0.0101054 amount = 0.2
+1  Connected to boundary at s=269 with height=0 where min height would be 0.0101054 amount = 0.2
+2  Connected to boundary at s=44 with height=13.3711 where min height would be 0.0101054 amount = 0.4
+3  Connected to boundary at s=117 with height=0.0101054 where min height would be 0.0101054 amount = 0.2
+Normal would be  0.130082 -0.656037  0.743434
+Computed force is:   0.57279 -0.647044  0.503235
+so we get a difference of : 2507.13
+
+72 rope vertices and 36 edges
+9 total vertices to connect to
+
+
+The total  penalty is: 37477.4
+The alignment penalty is: 37472.9
+The connection penalty is: 4.50493
+
+finished printing, now computing normals
+Folder already exists: ../test_data/six_s0
+Saving Field on file ../test_data/six_s0/six_s0_target.obj
+Saving Field on file ../test_data/six_s0/six_s0_target.field
+Saving Field on file ../test_data/six_s0/six_s00_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s00_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s01_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s01_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s02_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s02_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s03_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s03_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s04_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s04_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s05_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s05_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s06_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s06_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s07_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s07_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s08_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s08_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s09_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s09_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s010_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s010_tensUV.obj
+Saving Field on file ../test_data/six_s0/six_s011_tens3D.obj
+Saving Field on file ../test_data/six_s0/six_s011_tensUV.obj
+Found 12 outlines
+Fit Step:1
+Outline 2D size:25
+strokeSize size:25
+strokeColor size:25
+
+

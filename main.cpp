@@ -241,6 +241,8 @@ void InitGroundMesh() {
   ScalarType Xmin = MeshBox.Min.X;
   ScalarType Ymin = MeshBox.Min.Y;
   ScalarType Zmin = MeshBox.Min.Z;
+  // test
+//  Zmin-= 20;
   ScalarType Xmax = MeshBox.Max.X;
   ScalarType Ymax = MeshBox.Max.Y;
   ScalarType Zmax = MeshBox.Max.Z;
@@ -1464,7 +1466,7 @@ void SetToolBar() {
         if (ImGui::Button("start compute  ")){
             cout<<"start compute crystal structure"<<endl;
             cout<<"ATTENTION WE RELY   ON THE SAVED MESH! "<<endl;
-            createCrystal(MOut.FixedTenso, MOut.SolvedPos, MeshBox.Min.Z,MeshBox.Diag() * 0.1  );
+            createCrystal(MOut.FixedTenso, MOut.SolvedPos, MeshBox.Min.Z-20,MeshBox.Diag() * 0.1  );
             // Mout Fixed Tenso
             // Mout.SolvedPos for the positions and intersction points (if any, need to check )
             // z dimension of ground plate from   ScalarType Zmin = MeshBox.Min.Z;
