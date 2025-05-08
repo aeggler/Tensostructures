@@ -124,6 +124,7 @@ bool has_cross_field = false;
 bool has_load_features = false;
 bool has_patch = false;
 bool has_tenso = false;
+bool second_step_quadr_constr = true;
 int Nring = 3;
 ScalarType minQCrossVert, maxQCrossVert;
 std::vector<int> SingIndex, SingValue;
@@ -234,6 +235,25 @@ void SplitMeshPlane() {
   Geo::getFFAdjacency(Connectivity, NextF, NextE);
 }
 
+void InitAnchMesh() {
+  AnchorPos.clear();
+  AnchorFaces.clear();
+  ScalarType sizeAnch = MeshBox.Diag() * 0.005;
+
+  for (size_t i = 0; i < MOut.FixedTenso.size(); i++) {
+    int IndexFix = MOut.FixedTenso[i];
+    Geo::Point3<ScalarType> CurrAnchPos = MOut.SolvedPos[IndexFix];
+
+    std::vector<Geo::Point3<ScalarType>> AncPos;
+    std::vector<std::vector<int>> AncConn;
+    Geo::MeshCreate<ScalarType>::Icosahedron(AncPos, AncConn, CurrAnchPos,
+                                             sizeAnch);
+    AppendMesh<ScalarType>(AnchorPos, AnchorFaces, AncPos, AncConn);
+  }
+
+  ComputeNormals(AnchorPos, AnchorFaces, FaceNormalsAnchor, VertNormalsAnchor);
+}
+
 void ReassembleMesh() {
   // mirror the mesh
   int NumV0 = VertPos.size();
@@ -248,6 +268,8 @@ void ReassembleMesh() {
 
   std::vector<std::pair<int, int>> BoundaryMirr = Boundary;
   std::vector<int> BoundaryVertsMirr = BoundaryVerts;
+  std::vector<int> MirrorFixedTenso = MOut.FixedTenso;
+
   for (size_t i = 0; i < BoundaryMirr.size(); i++) {
     BoundaryMirr[i].first += NumV0;
     BoundaryMirr[i].second += NumV0;
@@ -256,14 +278,21 @@ void ReassembleMesh() {
   for (size_t i = 0; i < BoundaryVerts.size(); i++)
     BoundaryVerts[i] += NumV0;
 
+  for (size_t i = 0; i < MirrorFixedTenso.size(); i++)
+    MirrorFixedTenso[i] += NumV0;
+
   Boundary.insert(Boundary.end(), BoundaryMirr.begin(), BoundaryMirr.end());
 
   BoundaryVerts.insert(BoundaryVerts.end(), BoundaryVertsMirr.begin(),
                        BoundaryVertsMirr.end());
 
+  MOut.FixedTenso.insert(MOut.FixedTenso.end(), MirrorFixedTenso.begin(),
+                         MirrorFixedTenso.end());
+
   std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>>
       BoundaryPos;
-  std::set<Geo::Point3<ScalarType>> BoundaryVertPos;
+  std::set<Geo::Point3<ScalarType>> BoundaryVertPos, FixedTensoPos;
+
   for (size_t i = 0; i < Boundary.size(); i++) {
     int IndexV0 = Boundary[i].first;
     int IndexV1 = Boundary[i].second;
@@ -272,14 +301,17 @@ void ReassembleMesh() {
     std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> Key(
         std::min(P0, P1), std::max(P0, P1));
     BoundaryPos.insert(Key);
-    
   }
 
   for (size_t i = 0; i < BoundaryVerts.size(); i++)
     BoundaryVertPos.insert(VertPos[BoundaryVerts[i]]);
 
+  for (size_t i = 0; i < MOut.FixedTenso.size(); i++)
+    FixedTensoPos.insert(VertPos[MOut.FixedTenso[i]]);
+
   Boundary.clear();
   BoundaryVerts.clear();
+  MOut.FixedTenso.clear();
 
   // then save their position
   RemoveDuplicatedVert(VertPos, Connectivity);
@@ -300,39 +332,33 @@ void ReassembleMesh() {
         BoundaryVerts.push_back(IndexV0);
       if (BoundaryVertPos.count(P1) > 0)
         BoundaryVerts.push_back(IndexV1);
+
+      if (FixedTensoPos.count(P0) > 0)
+        MOut.FixedTenso.push_back(IndexV0);
+      if (FixedTensoPos.count(P1) > 0)
+        MOut.FixedTenso.push_back(IndexV1);
     }
 
-  std::sort(Boundary.begin(), Boundary.end()); 
+  std::sort(Boundary.begin(), Boundary.end());
   Boundary.erase(std::unique(Boundary.begin(), Boundary.end()), Boundary.end());
 
-  std::sort(BoundaryVerts.begin(), BoundaryVerts.end()); 
-  BoundaryVerts.erase(std::unique(BoundaryVerts.begin(), BoundaryVerts.end()), BoundaryVerts.end());
+  std::sort(BoundaryVerts.begin(), BoundaryVerts.end());
+  BoundaryVerts.erase(std::unique(BoundaryVerts.begin(), BoundaryVerts.end()),
+                      BoundaryVerts.end());
+
+  std::sort(MOut.FixedTenso.begin(), MOut.FixedTenso.end());
+  MOut.FixedTenso.erase(
+      std::unique(MOut.FixedTenso.begin(), MOut.FixedTenso.end()),
+      MOut.FixedTenso.end());
 
   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
 
   ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
                  VertNormalsSolved);
-  
+
   Geo::getFFAdjacency(Connectivity, NextF, NextE);
-}
 
-void InitAnchMesh() {
-  AnchorPos.clear();
-  AnchorFaces.clear();
-  ScalarType sizeAnch = MeshBox.Diag() * 0.005;
-
-  for (size_t i = 0; i < MOut.FixedTenso.size(); i++) {
-    int IndexFix = MOut.FixedTenso[i];
-    Geo::Point3<ScalarType> CurrAnchPos = MOut.SolvedPos[IndexFix];
-
-    std::vector<Geo::Point3<ScalarType>> AncPos;
-    std::vector<std::vector<int>> AncConn;
-    Geo::MeshCreate<ScalarType>::Icosahedron(AncPos, AncConn, CurrAnchPos,
-                                             sizeAnch);
-    AppendMesh<ScalarType>(AnchorPos, AnchorFaces, AncPos, AncConn);
-  }
-
-  ComputeNormals(AnchorPos, AnchorFaces, FaceNormalsAnchor, VertNormalsAnchor);
+  InitAnchMesh();
 }
 
 void InitGroundMesh() {
@@ -1259,14 +1285,83 @@ void SetToolBar() {
 
   bool OldUseSymmetry = UseSymmetry;
   ImGui::Checkbox("Use Symmetry", &UseSymmetry);
+
+  ImGui::SliderFloat("Field Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
+                     ImGuiSliderFlags_AlwaysClamp);
+  SParam.GlobalSmoothVal = GlobalSmoothVal;
+
+  ImGui::Checkbox("Single Patch Singularities", &single_sing_cond);
+
+  ImGui::InputDouble("Max Tenso Error", &maxErrRatio);
+  maxErrRatio = std::max(maxErrRatio, 0.05);
+  maxErrRatio = std::min(maxErrRatio, 1.0);
+
+  ImGui::Checkbox("Final Step Q Cnstr", &second_step_quadr_constr);
+
+  if (ImGui::Button("Batch Process")) {
+    // SPLIT IF NEEDED
+    if (UseSymmetry)
+      SplitMeshPlane();
+    // FIND THE FIELD
+    BatchProcessCurv();
+    PatchM.SetSingularities(SingIndex, SingValue);
+
+    // BATCH DECOMPOSE
+    BatchDecompose();
+
+    showSolved = true;
+    has_tenso = true;
+    showCross = false;
+    showSing = false;
+    // ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+    //                VertNormalsSolved);
+
+    PatchM.GetAllSideGlobalEdges(Boundary);
+    PatchM.GetAllCorners(BoundaryVerts);
+    // InitAnchMesh();
+    //  //THEN REASSEMBLE
+    if (UseSymmetry)
+      ReassembleMesh();
+
+    // FINAL OPTIMIZATION
+    bool OldQconstr = MParam.useQuadConstr;
+    if (second_step_quadr_constr)
+      MParam.useQuadConstr = true;
+
+    bool fixVert = false;
+    MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary, 
+                                           BoundaryVerts, MParam, MOut, fixVert);
+
+    MParam.useQuadConstr = OldQconstr;
+    // THEN FIND THE DEVELOPABLE
+    MakeDevelopable();
+
+    // FINAL UPDATE AND SHOW
+    ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                   VertNormalsSolved);
+
+    showSolved = true;
+    has_tenso = true;
+    showCross = false;
+    showSing = false;
+    //       PatchM.GetAllSideGlobalEdges(Boundary);
+    //       PatchM.GetAllCorners(BoundaryVerts);
+    InitAnchMesh();
+  }
+
   if ((UseSymmetry) && (!OldUseSymmetry))
     ShowSymmPlane = true;
+  if (!UseSymmetry)
+    ShowSymmPlane = false;
 
-  if (ImGui::Button("Split Symm")) {
-    SplitMeshPlane();
-  }
-  if (ImGui::Button("Reasemble")) {
-    ReassembleMesh();
+  if (ImGui::CollapsingHeader("Symmetry")) {
+
+    if (ImGui::Button("Split Symm")) {
+      SplitMeshPlane();
+    }
+    if (ImGui::Button("Reasemble")) {
+      ReassembleMesh();
+    }
   }
 
   if (ImGui::CollapsingHeader("Field")) {
@@ -1345,7 +1440,7 @@ void SetToolBar() {
 
     if (has_cross_field) {
       ImGui::Checkbox("Single patch sing", &single_sing_cond);
-      ImGui::Checkbox("Match sing values", &match_sing_cond);
+      // ImGui::Checkbox("Match sing values", &match_sing_cond);
       ImGui::InputInt("Min Sides", &MinSides);
       ImGui::InputInt("Max Sides", &MaxSides);
       MinSides = std::max(MinSides, 2);
