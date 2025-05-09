@@ -38,13 +38,14 @@ public:
   std::vector<std::vector<int>> &Faces;
   typename MembraneSolver<ScalarType>::MembraneParam &MParam;
   typename MembraneSolver<ScalarType>::MembraneOutput &MOut;
+  typename MembraneSolver<ScalarType>::DevelParam &DParam;
 
   ScalarType MaxErr;
   ScalarType MaxDistortion;
 
   bool match_sing_cond;
   bool single_sing_cond;
-  bool tenso_condition;
+  bool make_developable;
   int MinSides;
   int MaxSides;
 
@@ -188,6 +189,9 @@ public:
     MembraneSolver<ScalarType>::SolveTenso(
         TargetPos3D, Faces, Boundary, BoundaryVerts, MParam, MOut, FixCorn);
     
+    if (make_developable)
+      bool HasP= (MembraneSolver<ScalarType>::SolveDevelopable(DParam,MOut));
+  
     DData.SolvedVertDistances.clear();
     DData.SolvedFaceDistances.clear();
     DData.SolvedVertDistances.resize(TargetPos3D.size(), MaxErr);
@@ -279,14 +283,19 @@ public:
       std::vector<Geo::Point3<ScalarType>> &_TargetPos3D,
       std::vector<std::vector<int>> &_Faces,
       typename MembraneSolver<ScalarType>::MembraneParam &_MParam,
-      typename MembraneSolver<ScalarType>::MembraneOutput &_MOut)
-      : TargetPos3D(_TargetPos3D), Faces(_Faces), MParam(_MParam), MOut(_MOut) {
+      typename MembraneSolver<ScalarType>::MembraneOutput &_MOut,
+      typename MembraneSolver<ScalarType>::DevelParam &_DParam)
+      : TargetPos3D(_TargetPos3D), 
+      Faces(_Faces), 
+      MParam(_MParam), 
+      MOut(_MOut),
+      DParam(_DParam) {
     MaxErr = -1;
     MaxDistortion = -1;
 
     match_sing_cond = true;
     single_sing_cond = true;
-    tenso_condition = true;
+    make_developable =true;
     MinSides = 3;
     MaxSides = 6;
     // DData.SolvedVertDistances =

@@ -56,9 +56,11 @@
 #include "tenso_structures/membrane_solver.h"
 
 #include "svg_exporter.h"
+#include <hausdorff.h>
 #include <mesh_create.h>
 #include <mesh_subdivide.h>
 #include <outline_packer.h>
+#include <tangent_space_smooth.h>
 #include <triangular_remesh.h>
 
 GLFWwindow *window;
@@ -67,13 +69,14 @@ std::string PathField;
 UI::OrbitBall trackball, trackballUV;
 
 ImVec4 clear_color = ImVec4(1.0f, 1.0f, 1.0f, 1.00f);
-Geo::Point3<float> mesh_color(0.9, 0.9, 0.9);
-Geo::Point3<float> solved_mesh_color(0.79, 0.9, 0.87);
 
 float line_thick = 1.f;
 int selected_rend_item = 5;
 
 int DrawMeshMode = 0;
+int DrawColorMode = 0;
+int OldDrawColorMode = -1;
+
 bool showMesh = true;
 bool showCross = true;
 bool showSing = true;
@@ -85,6 +88,7 @@ bool showBoundaries = false;
 bool showSolved = false;
 bool ShowSymmPlane = false;
 bool UseSymmetry = false;
+
 typedef double ScalarType;
 ScalarType AvEdge = 0;
 
@@ -94,13 +98,13 @@ Geo::Plane3<ScalarType> SymmetryPlane;
 bool loadedMesh = false;
 std::vector<Geo::Point3<ScalarType>> VertPos, VertPos0;
 
-std::vector<std::vector<Geo::Point2<ScalarType>>> PatchesUV;
-std::vector<std::vector<Geo::Point3<ScalarType>>> Patches3D;
-std::vector<std::vector<std::vector<int>>> PatchesConnectivity;
+// std::vector<std::vector<Geo::Point2<ScalarType>>> PatchesUV;
+// std::vector<std::vector<Geo::Point3<ScalarType>>> Patches3D;
+// std::vector<std::vector<std::vector<int>>> PatchesConnectivity;
 
-std::vector<Geo::Point2<ScalarType>> AssembledPatches_SplitUV;
-std::vector<Geo::Point3<ScalarType>> AssembledPatches_Split3D;
-std::vector<std::vector<int>> AssembledPatches_Connectivity;
+// std::vector<Geo::Point2<ScalarType>> AssembledPatches_SplitUV;
+// std::vector<Geo::Point3<ScalarType>> AssembledPatches_Split3D;
+// std::vector<std::vector<int>> AssembledPatches_Connectivity;
 
 std::vector<std::vector<int>> Connectivity, Connectivity0;
 std::vector<Geo::Point3<ScalarType>> FaceNormals;
@@ -112,7 +116,7 @@ Geo::Box2<ScalarType> TriMeshBoxUV;
 
 bool HasUVMapping = false;
 bool ShowUV = false;
-
+bool tenso_condition=true;
 bool showRopes = false;
 std::vector<Geo::Point3<double>> lampPostVert, ropeVert;
 std::vector<std::pair<int, int>> lampPostEdge, ropeEdge;
@@ -152,9 +156,11 @@ bool secondItFixAnchor = false;
 
 MembraneSolver<ScalarType>::MembraneParam MParam;
 MembraneSolver<ScalarType>::MembraneOutput MOut;
-MatrixXd devRestLengths; // for getRestLengths
-// std::vector<int> FixedTenso;
-// std::vector<Geo::Point3<ScalarType>> SolvedPos;
+MembraneSolver<ScalarType>::DevelParam DParam;
+
+// MatrixXd devRestLengths; // for getRestLengths
+//  std::vector<int> FixedTenso;
+//  std::vector<Geo::Point3<ScalarType>> SolvedPos;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsSolved;
 std::vector<Geo::Point3<ScalarType>> VertNormalsSolved;
 // tracing graph
@@ -220,6 +226,55 @@ std::vector<std::vector<int>> AnchorFaces;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsAnchor;
 std::vector<Geo::Point3<ScalarType>> VertNormalsAnchor;
 
+std::vector<Geo::Point3<ScalarType>> FaceColOriginal;
+std::vector<Geo::Point3<ScalarType>> FaceColSolved;
+
+Geo::Point3<ScalarType> mesh_color(0.9, 0.9, 0.9);
+Geo::Point3<ScalarType> solved_mesh_color(0.79, 0.9, 0.87);
+
+// std::vector<ScalarType> FaceDistortion;
+
+// typedef enum ColorMode { CMUniform, CMError, CMDistortion };
+// ColorMode CMOde = CMUniform;
+// ColorMode OLDCMOde = CMUniform;
+#define MAX_DISTORTION  0.1
+void UpdateFaceColor() {
+
+  OldDrawColorMode = DrawColorMode;
+
+  if (DrawColorMode == 0) {
+    FaceColOriginal =
+        std::vector<Geo::Point3<ScalarType>>(Connectivity.size(), mesh_color);
+    FaceColSolved = std::vector<Geo::Point3<ScalarType>>(Connectivity.size(),
+                                                         solved_mesh_color);
+    return;
+  }
+
+  if (DrawColorMode == 1) {
+    std::vector<ScalarType> VertDist0;
+    Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
+                                     Connectivity, VertDist0);
+
+    std::vector<ScalarType> VertDist1;
+    Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+                                     Connectivity, VertDist1);
+
+    ScalarType MaxDistance = MeshBox.Diag() * maxErrRatio;
+    std::vector<Geo::Point3<ScalarType>> VertColor0, VertColor1;
+    GetColorByScalar<ScalarType>(VertDist0, MaxDistance, 0, VertColor0);
+    GetColorByScalar<ScalarType>(VertDist1, MaxDistance, 0, VertColor1);
+
+    ElemColorFromVert<ScalarType>(Connectivity, VertColor0, FaceColOriginal);
+    ElemColorFromVert<ScalarType>(Connectivity, VertColor1, FaceColSolved);
+    return;
+  }
+  if (DrawColorMode == 2) {
+    GetColorByScalar<ScalarType>(MOut.FaceDistortion, MAX_DISTORTION,0, FaceColSolved);
+    FaceColOriginal = FaceColSolved;
+    return;
+  }
+}
+
 void InitSymmetryPlane() {
   Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
   Geo::Point3<ScalarType> Dir(1, 0, 0);
@@ -231,6 +286,10 @@ void SplitMeshPlane() {
                                              SymmetryPlane);
 
   RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity, SymmetryPlane);
+  // smooth on tangent space to solve bad triangulation close to middle line
+  Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
+  UVP.fixBorder = true;
+  Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
   Geo::getFFAdjacency(Connectivity, NextF, NextE);
 }
@@ -490,28 +549,17 @@ void SaveField() {
 }
 
 void SaveTensoStructure() {
-  // VertPosSplit = MOut.SolvedPos;
-  // ConnectivitySplit = Connectivity;
 
-  // // split from the boundaries
-  // SplitMeshFromEdges(VertPosSplit, ConnectivitySplit, Boundary);
-  // RemoveUnfererencedVert(VertPosSplit, ConnectivitySplit);
-
-  // // then split into components
-  // std::vector<std::vector<Geo::Point3<ScalarType>>> SubMeshesV;
-  // std::vector<std::vector<std::vector<int>>> SubMeshesF;
-  // SplitByFFConnectedComponenent<ScalarType>(VertPosSplit, ConnectivitySplit,
-  //                                           SubMeshesV, SubMeshesF);
-
-  assert(PatchesUV.size() == Patches3D.size());
-  assert(PatchesUV.size() == PatchesConnectivity.size());
-  for (size_t i = 0; i < PatchesUV.size(); i++) {
+  assert(MOut.PatchesUV.size() == MOut.Patches3D.size());
+  assert(MOut.PatchesUV.size() == MOut.PatchesConnectivity.size());
+  for (size_t i = 0; i < MOut.PatchesUV.size(); i++) {
 
     std::string PathTenso_3D =
         folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
     PathTenso_3D += std::to_string(i) + std::string("_tens3D.obj");
     std::cout << "Saving Field on file " << PathTenso_3D.c_str() << std::endl;
-    bool Saved = WriteOBJ(PathTenso_3D, Patches3D[i], PatchesConnectivity[i]);
+    bool Saved =
+        WriteOBJ(PathTenso_3D, MOut.Patches3D[i], MOut.PatchesConnectivity[i]);
 
     if (!Saved) {
       std::cout << "ERROR SAVING FIELD FILE " << std::endl;
@@ -522,7 +570,8 @@ void SaveTensoStructure() {
         folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
     PathTenso_UV += std::to_string(i) + std::string("_tensUV.obj");
     std::cout << "Saving Field on file " << PathTenso_UV.c_str() << std::endl;
-    Saved = WriteOBJ(PathTenso_UV, PatchesUV[i], PatchesConnectivity[i]);
+    Saved =
+        WriteOBJ(PathTenso_UV, MOut.PatchesUV[i], MOut.PatchesConnectivity[i]);
 
     if (!Saved) {
       std::cout << "ERROR SAVING FIELD FILE " << std::endl;
@@ -589,8 +638,9 @@ void SaveSVG() {
   Param.add_ruling_lines = false;
 
   SvgExporter<ScalarType>::ExportPolyline(
-      AssembledPatches_Split3D, AssembledPatches_SplitUV,
-      AssembledPatches_Connectivity, AssembledPatches_Connectivity, Param);
+      MOut.AssembledPatches_Split3D, MOut.AssembledPatches_SplitUV,
+      MOut.AssembledPatches_Connectivity, MOut.AssembledPatches_Connectivity,
+      Param);
 }
 
 // Eigen::MatrixXd _subV;
@@ -664,11 +714,10 @@ void InitGraph() {
 
 bool match_sing_cond = true;
 bool single_sing_cond = true;
-bool tenso_condition = true;
 int MinSides = 3;
 int MaxSides = 6;
 
-TensostructuresCondition TCond(VertPos, Connectivity, MParam, MOut);
+TensostructuresCondition TCond(VertPos, Connectivity, MParam, MOut,DParam);
 
 void InitConditions() {
 
@@ -747,7 +796,7 @@ void BatchDecompose() {
   PDeco.add_only_where_needed = true;
   PDeco.stop_when_solved = true;
   PDeco.dynamic_smooth = true;
-
+  PDeco.dynamics_smooth_steps = 10;
   PDeco.BatchDecompose(remove_batch);
 
   PatchM.WriteStats();
@@ -768,7 +817,8 @@ void BatchDecompose() {
 //   std::string PathFeatures = RemoveExtension(PathMesh);
 //   PathFeatures += std::string("_remesh.features");
 //   std::cout << "Saving Features on file " << PathFeatures.c_str() <<
-//   std::endl; bool Saved = WriteFeatures(PathFeatures, Features); if (!Saved)
+//   std::endl; bool Saved = WriteFeatures(PathFeatures, Features); if
+//   (!Saved)
 //   {
 //     std::cout << "ERROR SAVING FIELD FILE " << std::endl;
 //     exit(0);
@@ -846,6 +896,7 @@ bool LoadMesh(const std::string &path) {
     Connectivity0 = Connectivity;
     InitGroundMesh();
     InitSymmetryPlane();
+    UpdateFaceColor();
     // DesambiguateSamePosVertices(VertPos,Connectivity,0.0001);
     return true;
     // std::cout<<"FNorm 0 "<<FaceNormals.size()<<std::endl;
@@ -979,7 +1030,8 @@ void key_callback(GLFWwindow *window, int key, int scancode, int action,
 }
 
 // void UpdateFeatureCorners() {
-//   Geo::FeatureCorners(VertPos, Connectivity, initial_feature_angle, Features,
+//   Geo::FeatureCorners(VertPos, Connectivity, initial_feature_angle,
+//   Features,
 //                       Corners);
 // }
 
@@ -1051,6 +1103,19 @@ void SetRenderBar() {
 
     ImGui::Combo("Mesh Mode", &DrawMeshMode, itemsDrawMode,
                  IM_ARRAYSIZE(itemsDrawMode));
+
+    static const char *ItemsColorMode[] = {"Constant", "Error", "Distortion"};
+    ImGui::Combo("Color Mode", &DrawColorMode, ItemsColorMode,
+                 IM_ARRAYSIZE(ItemsColorMode));
+
+    if (!has_patch)
+      DrawColorMode = 0;
+
+    if ((!HasUVMapping) && (DrawColorMode == 2))
+      DrawColorMode = 0;
+
+    if (DrawColorMode != OldDrawColorMode)
+      UpdateFaceColor();
   }
 
   if (ImGui::CollapsingHeader("FIELD")) {
@@ -1070,7 +1135,8 @@ void SetRenderBar() {
 //   SplitMeshFromEdges(VertPosSplit, ConnectivitySplit, Boundary);
 //   RemoveUnfererencedVert(VertPosSplit, ConnectivitySplit);
 //   // then update the Eigen meshes
-//   EigenInterface<ScalarType>::GetTriMeshData(VertPosSplit, ConnectivitySplit,
+//   EigenInterface<ScalarType>::GetTriMeshData(VertPosSplit,
+//   ConnectivitySplit,
 //                                              _subF, _subV);
 // }
 
@@ -1087,42 +1153,20 @@ void GetFixedVert(std::vector<int> &FixedV) {
   }
 }
 
-// void UpdateSolveSetup(MinimalSurfaceSolverCurvAligned<ScalarType> &MinAlign)
-// {
-//   MinAlign.MinSolutionGap = SolutionGap;
-//   MinAlign.TimeLimit = TimeLimit;
+bool MakeDevelopable() {
+  bool HasP= (MembraneSolver<ScalarType>::SolveDevelopable(DParam,MOut));
+  
+  Geo::OutlinePacker<ScalarType> OPack;
+  OPack.Pack(MOut.AssembledPatches_SplitUV, 
+             MOut.AssembledPatches_Connectivity,
+             TriMeshBoxUV.Diag() / 100);
 
-//   switch (SubSampleM) {
-//   case 0:
-//     MinAlign.SMode =
-//     MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Interval; break;
-//   case 1:
-//     MinAlign.SMode =
-//     MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Logaritmic; break;
-//   case 2:
-//     MinAlign.SMode =
-//     MinimalSurfaceSolverCurvAligned<ScalarType>::SS_Balanced; break;
-//   default:
-//     assert(0); // Catch unexpected values
-//     break;
-//   }
-//   MinAlign.SmoothVal = SmoothVal;
-//   MinAlign.SubSamplRatio = SubSampleRatio;
-// }
+  Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, 
+                      NextFSplit,NextESplit);
 
-// void SolveTenso(bool do_remesh, bool useQuadConstr) {
-
-//   MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
-//                                          BoundaryVerts, MParam, MOut);
-
-// }
-
-int devel_num_ite = 100;
-int devel_sub_step = 50;
-double devel_maxAllowed_AverageStretch = 0.04;
-double devel_maxAllowed_Stretch = 0.30;
-double devel_maxAllowed_DistanceFromPosition = 5.0;
-
+  HasUVMapping = HasP;
+  TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
+}
 // bool MakeDevelopable() {
 
 //   if (MOut.subV.rows() == 0) {
@@ -1142,11 +1186,16 @@ double devel_maxAllowed_DistanceFromPosition = 5.0;
 
 //   // //        testPBD.get2DPatches(patchesV, patchesF);
 //   bool passedCondition = testPBD.Solve(
-//       devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
-//       patches2DV, patches2DF,patches3DV, patches3DF,
-//       devel_maxAllowed_AverageStretch, devel_maxAllowed_Stretch,
-//       devel_maxAllowed_DistanceFromPosition);
-//   devRestLengths = testPBD.getRestLengths();
+//       DParam.devel_num_ite, DParam.devel_sub_step, updatedVin3D,
+//       distortionPerFace, patches2DV, patches2DF, patches3DV, patches3DF,
+//       DParam.devel_maxAllowed_AverageStretch, DParam.devel_maxAllowed_Stretch,
+//       DParam.devel_maxAllowed_DistanceFromPosition);
+
+//   MOut.FaceDistortion = std::vector<ScalarType>(distortionPerFace.data(),
+//                                                 distortionPerFace.data() +
+//                                                     distortionPerFace.rows());
+
+//   MOut.devRestLengths = testPBD.getRestLengths();
 //   // then update the 3D
 //   std::vector<std::vector<int>> SolvedFaces;
 //   EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D,
@@ -1157,126 +1206,52 @@ double devel_maxAllowed_DistanceFromPosition = 5.0;
 
 //   // VertPosSplitUV.clear();
 //   // ConnectivitySplit.clear();
-//   PatchesUV.clear();
-//   Patches3D.clear();
-//   PatchesConnectivity.clear();
+//   MOut.PatchesUV.clear();
+//   MOut.Patches3D.clear();
+//   MOut.PatchesConnectivity.clear();
 
-//   AssembledPatches_SplitUV.clear();
-//   AssembledPatches_Split3D.clear();
-//   AssembledPatches_Connectivity.clear();
-// // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
+//   MOut.AssembledPatches_SplitUV.clear();
+//   MOut.AssembledPatches_Split3D.clear();
+//   MOut.AssembledPatches_Connectivity.clear();
+//   // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
 
-//   int NumPatches=patches2DV.size();
-//   PatchesUV.resize(patches2DV.size());
-//   Patches3D.resize(patches2DV.size());
-//   PatchesConnectivity.resize(patches2DV.size());
+//   int NumPatches = patches2DV.size();
+//   MOut.PatchesUV.resize(patches2DV.size());
+//   MOut.Patches3D.resize(patches2DV.size());
+//   MOut.PatchesConnectivity.resize(patches2DV.size());
 
 //   for (size_t i = 0; i < patches2DV.size(); i++) {
 //     EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i], patches2DV[i],
-//                                                PatchesUV[i],
-//                                                PatchesConnectivity[i]);
+//                                                MOut.PatchesUV[i],
+//                                                MOut.PatchesConnectivity[i]);
 
-//     AppendMesh<ScalarType>(AssembledPatches_SplitUV,
-//     AssembledPatches_Connectivity,
-//                           PatchesUV[i], PatchesConnectivity[i]);
+//     AppendMesh<ScalarType>(MOut.AssembledPatches_SplitUV,
+//                            MOut.AssembledPatches_Connectivity,
+//                            MOut.PatchesUV[i], MOut.PatchesConnectivity[i]);
+
+//     EigenInterface<ScalarType>::GetTriMeshData(patches3DF[i], patches3DV[i],
+//                                                MOut.Patches3D[i],
+//                                                MOut.PatchesConnectivity[i]);
+
+//     MOut.AssembledPatches_Split3D.insert(MOut.AssembledPatches_Split3D.end(),
+//                                          MOut.Patches3D[i].begin(),
+//                                          MOut.Patches3D[i].end());
 //   }
 
-//   TriMeshBoxUV.Init(AssembledPatches_SplitUV);
+//   TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
 
 //   Geo::OutlinePacker<ScalarType> OPack;
-//   OPack.Pack(AssembledPatches_SplitUV,
-//              AssembledPatches_Connectivity,
+//   OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
 //              TriMeshBoxUV.Diag() / 100);
 
-//   Geo::getFFAdjacency(AssembledPatches_Connectivity, NextFSplit, NextESplit);
+//   Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
+//                       NextESplit);
 //   // WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
 //   //  //          Geo::convertEigenToGeo(;
 //   //  cout << "Did we satisfy the conditions? " << passedCondition << endl;
 //   HasUVMapping = true;
 //   return true;
 // }
-
-bool MakeDevelopable() {
-
-  if (MOut.subV.rows() == 0) {
-    std::cout << "No data for simulation submesh! Will crash, sorry..."
-              << std::endl;
-    return false;
-  }
-
-  PBD testPBD(MOut.V, MOut.F, MOut.boundarySet, MOut.anchorVert, MOut.subV,
-              MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
-
-  // testPBD.Solve(50, 5);
-  vector<MatrixXd> patches2DV, patches3DV;
-  vector<MatrixXi> patches2DF, patches3DF;
-  MatrixXd updatedVin3D;
-  MatrixXd distortionPerFace; // dimension: #faces x 1, max stress per face
-
-  // //        testPBD.get2DPatches(patchesV, patchesF);
-  bool passedCondition = testPBD.Solve(
-      devel_num_ite, devel_sub_step, updatedVin3D, distortionPerFace,
-      patches2DV, patches2DF, patches3DV, patches3DF,
-      devel_maxAllowed_AverageStretch, devel_maxAllowed_Stretch,
-      devel_maxAllowed_DistanceFromPosition);
-  devRestLengths = testPBD.getRestLengths();
-  // then update the 3D
-  std::vector<std::vector<int>> SolvedFaces;
-  EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D,
-                                             MOut.SolvedPos, SolvedFaces);
-
-  assert(patches2DV.size() == patches2DF.size());
-  assert(patches3DV.size() == patches2DF.size());
-
-  // VertPosSplitUV.clear();
-  // ConnectivitySplit.clear();
-  PatchesUV.clear();
-  Patches3D.clear();
-  PatchesConnectivity.clear();
-
-  AssembledPatches_SplitUV.clear();
-  AssembledPatches_Split3D.clear();
-  AssembledPatches_Connectivity.clear();
-  // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
-
-  int NumPatches = patches2DV.size();
-  PatchesUV.resize(patches2DV.size());
-  Patches3D.resize(patches2DV.size());
-  PatchesConnectivity.resize(patches2DV.size());
-
-  for (size_t i = 0; i < patches2DV.size(); i++) {
-    EigenInterface<ScalarType>::GetTriMeshData(
-        patches2DF[i], patches2DV[i], PatchesUV[i], PatchesConnectivity[i]);
-
-    AppendMesh<ScalarType>(AssembledPatches_SplitUV,
-                           AssembledPatches_Connectivity, PatchesUV[i],
-                           PatchesConnectivity[i]);
-
-    EigenInterface<ScalarType>::GetTriMeshData(
-        patches3DF[i], patches3DV[i], Patches3D[i], PatchesConnectivity[i]);
-
-    AssembledPatches_Split3D.insert(AssembledPatches_Split3D.end(),
-                                    Patches3D[i].begin(), Patches3D[i].end());
-
-    // AppendMesh<ScalarType>(AssembledPatches_Split3D,
-    //                        AssembledPatches_Connectivity,
-    //                        Patches3D[i],
-    //                        PatchesConnectivity[i]);
-  }
-
-  TriMeshBoxUV.Init(AssembledPatches_SplitUV);
-
-  Geo::OutlinePacker<ScalarType> OPack;
-  OPack.Pack(AssembledPatches_SplitUV, AssembledPatches_Connectivity,
-             TriMeshBoxUV.Diag() / 100);
-
-  Geo::getFFAdjacency(AssembledPatches_Connectivity, NextFSplit, NextESplit);
-  // WriteOBJ("meshUV.obj",VertPosSplitUV,ConnectivitySplit);
-  //  //          Geo::convertEigenToGeo(;
-  //  cout << "Did we satisfy the conditions? " << passedCondition << endl;
-  HasUVMapping = true;
-  return true;
-}
 
 void SetToolBar() {
   ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
@@ -1293,11 +1268,12 @@ void SetToolBar() {
   ImGui::Checkbox("Single Patch Singularities", &single_sing_cond);
 
   ImGui::InputDouble("Max Tenso Error", &maxErrRatio);
-  maxErrRatio = std::max(maxErrRatio, 0.05);
+  maxErrRatio = std::max(maxErrRatio, 0.01);
   maxErrRatio = std::min(maxErrRatio, 1.0);
 
   ImGui::Checkbox("Final Step Q Cnstr", &second_step_quadr_constr);
-
+  ImGui::Checkbox("Make Develop In Deco", &TCond.make_developable);
+  
   if (ImGui::Button("Batch Process")) {
     // SPLIT IF NEEDED
     if (UseSymmetry)
@@ -1329,8 +1305,8 @@ void SetToolBar() {
       MParam.useQuadConstr = true;
 
     bool fixVert = false;
-    MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary, 
-                                           BoundaryVerts, MParam, MOut, fixVert);
+    MembraneSolver<ScalarType>::SolveTenso(
+        VertPos, Connectivity, Boundary, BoundaryVerts, MParam, MOut, fixVert);
 
     MParam.useQuadConstr = OldQconstr;
     // THEN FIND THE DEVELOPABLE
@@ -1344,9 +1320,13 @@ void SetToolBar() {
     has_tenso = true;
     showCross = false;
     showSing = false;
+
     //       PatchM.GetAllSideGlobalEdges(Boundary);
     //       PatchM.GetAllCorners(BoundaryVerts);
     InitAnchMesh();
+
+    UpdateFaceColor();
+
   }
 
   if ((UseSymmetry) && (!OldUseSymmetry))
@@ -1562,17 +1542,18 @@ void SetToolBar() {
   }
   // // return updated mesh, one argument is the distortion colorized
   if (ImGui::CollapsingHeader("Developable")) {
-    ImGui::InputInt("Ite Devel", &devel_num_ite);
-    devel_num_ite = std::max(devel_num_ite, 10);
-    ImGui::InputInt("Substep Devel", &devel_sub_step);
-    devel_sub_step = std::max(devel_sub_step, 5);
+    ImGui::InputInt("Ite Devel", &DParam.devel_num_ite);
+    DParam.devel_num_ite = std::max(DParam.devel_num_ite, 10);
+    ImGui::InputInt("Substep Devel", &DParam.devel_sub_step);
+    DParam.devel_sub_step = std::max(DParam.devel_sub_step, 5);
 
-    ImGui::InputDouble("Ave Stretch", &devel_maxAllowed_AverageStretch, 0.0,
-                       0.0, "%.3f");
-    ImGui::InputDouble("Max Stretch", &devel_maxAllowed_Stretch, 0.0, 0.0,
-                       "%.3f");
-    ImGui::InputDouble("Max Distance", &devel_maxAllowed_DistanceFromPosition,
+    ImGui::InputDouble("Ave Stretch", &DParam.devel_maxAllowed_AverageStretch,
                        0.0, 0.0, "%.3f");
+    ImGui::InputDouble("Max Stretch", &DParam.devel_maxAllowed_Stretch, 0.0,
+                       0.0, "%.3f");
+    ImGui::InputDouble("Max Distance",
+                       &DParam.devel_maxAllowed_DistanceFromPosition, 0.0, 0.0,
+                       "%.3f");
 
     if (has_tenso)
       if (ImGui::Button("Make Developable")) {
@@ -1605,7 +1586,7 @@ void SetToolBar() {
             MOut.FixedTenso; // = MinAlign.getAnchorVec();
 
         BoundaryNormalOptimization optimizer(
-            ropesV, ropesF, vertices_of_interest, devRestLengths,
+            ropesV, ropesF, vertices_of_interest, MOut.devRestLengths,
             static_cast<int>(MaxPoles), maxConnections, connectionPenalty,
             maxForcePerRope, maxHeight);
         // Solve the optimization problem
@@ -1707,13 +1688,13 @@ void GLDrawMeshUV() {
   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
 
   // //
-  GLDraw::DrawUVMesh<ScalarType>(AssembledPatches_SplitUV,
-                                 AssembledPatches_Connectivity, true, true,
+  GLDraw::DrawUVMesh<ScalarType>(MOut.AssembledPatches_SplitUV,
+                                 MOut.AssembledPatches_Connectivity, true, true,
                                  GLDraw::TRTriangle);
 
-  GLDraw::GLDrawBorders<ScalarType>(AssembledPatches_SplitUV,
-                                    AssembledPatches_Connectivity, NextFSplit,
-                                    (ScalarType)10);
+  GLDraw::GLDrawBorders<ScalarType>(MOut.AssembledPatches_SplitUV,
+                                    MOut.AssembledPatches_Connectivity,
+                                    NextFSplit, (ScalarType)10);
   // //
   // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
   // //    }
@@ -1728,21 +1709,23 @@ void GLDrawMeshUV() {
   // if (showRemeshedDevelopable) {
   //   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh,
   //   //                                   DevCond.DData.RefinedFaces,
-  //   //                                   NextFRefinedSolved, (ScalarType)10);
+  //   //                                   NextFRefinedSolved,
+  //   (ScalarType)10);
   //   // GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,
   //   // RemeshedSolvedFaces, NextFRemeshSolved, (ScalarType)10);
 
   //   // Geo::Point3<ScalarType> solved_mesh_color(0.4, 0.9, 0.5);
   //   // GLDraw::glColor(solved_mesh_color);
   //   // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,
-  //   //                                DevCond.DData.RefinedFaces, Wire, true,
+  //   //                                DevCond.DData.RefinedFaces, Wire,
+  //   true,
   //   //                                GLDraw::TRTriangle);
   //   GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,
   //                                     RemeshedSolvedFaces,
   //                                     NextFRemeshSolved, (ScalarType)10);
   //   GLDraw::glColor(Geo::Point3<ScalarType>(0,0,1));
-  //   GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces,
-  //   Wire, true, GLDraw::TRTriangle);
+  //   GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh,
+  //   RemeshedSolvedFaces, Wire, true, GLDraw::TRTriangle);
   // }
 }
 
@@ -1819,6 +1802,7 @@ void GLDrawMesh() {
   GLDraw::DrawSurfaceMesh<ScalarType>(GroundPos, GroundFaces, FaceNormalsGround,
                                       VertNormalsGround, true, false, true,
                                       false);
+
   GLDraw::GLDrawBorders<ScalarType>(GroundPos, GroundFaces, NextFGround,
                                     (ScalarType)10);
 
@@ -1847,7 +1831,8 @@ void GLDrawMesh() {
     //           solved_mesh_color.w);
     GLDraw::DrawSurfaceMesh<ScalarType>(MOut.SolvedPos, Connectivity,
                                         FaceNormalsSolved, VertNormalsSolved,
-                                        DrawSurface, wire, smoothshade, false);
+                                        DrawSurface, wire, smoothshade, false,
+                                        GLDraw::TRTriangle, &FaceColSolved);
 
     // GLDraw::GLDrawEdges<ScalarType>(SolvedPos, Features, sizeBordDef,
     //                                 Geo::Point3<ScalarType>(0, 0, 1));
@@ -1866,16 +1851,16 @@ void GLDrawMesh() {
     GLDraw::GLDrawBorders<ScalarType>(MOut.SolvedPos, Connectivity, NextF, 20);
   }
 
-  // DRAW THE MESH
-  if (!showSolved)
-    GLDraw::glColor(mesh_color);
-  else
-    GLDraw::glColorAlpha<float>(mesh_color, 0.5f);
+  // // DRAW THE MESH
+  // if (!showSolved)
+  //   GLDraw::glColor(mesh_color);
+  // else
+  //   GLDraw::glColorAlpha<ScalarType>(mesh_color, 0.5f);
 
   if (showMesh) {
-    GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals,
-                                        VertNormals, DrawSurface, wire,
-                                        smoothshade, showSolved);
+    GLDraw::DrawSurfaceMesh<ScalarType>(
+        VertPos, Connectivity, FaceNormals, VertNormals, DrawSurface, wire,
+        smoothshade, showSolved, GLDraw::TRTriangle, &FaceColSolved);
 
     GLDraw::GLDrawBorders<ScalarType>(VertPos, Connectivity, NextF, 20);
   }
@@ -1907,16 +1892,16 @@ void GLDrawMesh() {
     GLDraw::DrawSurfaceMesh<ScalarType>(LampPos, LampFaces, FaceNormalsLamp,
                                         VertNormalsLamp, true, false, true,
                                         false);
-    // GLDraw::GLDrawEdges<ScalarType>(ropeVert, ropeEdge, sizeBoundariesInput /
-    // 4,
+    // GLDraw::GLDrawEdges<ScalarType>(ropeVert, ropeEdge, sizeBoundariesInput
+    // / 4,
     //                                 Geo::Point3<ScalarType>(0, 0, 1));
     // GLDraw::GLDrawEdges<ScalarType>(lampPostVert, lampPostEdge,
     //                                 sizeBoundariesInput,
     //                                 Geo::Point3<ScalarType>(0, 0, 1));
     // GLDraw::DrawSurfaceMesh<ScalarType>(MOut.SolvedPos, Connectivity,
-    //                                     FaceNormalsSolved, VertNormalsSolved,
-    //                                     DrawSurface, wire, smoothshade,
-    //                                     false);
+    //                                     FaceNormalsSolved,
+    //                                     VertNormalsSolved, DrawSurface,
+    //                                     wire, smoothshade, false);
   }
 
   if (ShowSymmPlane)
