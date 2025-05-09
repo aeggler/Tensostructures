@@ -35,7 +35,7 @@ public:
             maxHeight_(maxHeight),
             vertices_of_interest_(vertices_of_interest),
             restLengths_(restLengths),
-            max_boundary_points_(max_boundary_points),
+            max_NumberOf_boundary_points_(max_boundary_points),
             max_connections_per_vertex_(max_connections_per_vertex),
             connection_penalty_(connection_penalty) {
         std::cout<<"starting the init "<<F_.rows()<<std::endl;
@@ -52,16 +52,24 @@ public:
         std::cout<<vertices_of_interest_.size()<<std::endl;
         for (int i = 0; i < boundary.size(); i++) {
             for(int j = 0; j < boundary[i].size(); j++) {
-//                std::cout<<"boundary "<<i<<" "<<j<<" "<<boundary[i][j]<<" and the size is "<<V_.rows()<<std::endl;
                 boundary_points_.push_back(V_.row(boundary[i][j]));
                 if (std::find(vertices_of_interest_.begin(), vertices_of_interest_.end(), boundary[i][j]) != vertices_of_interest_.end()) {
                     // boundary[i][j] is in vertices_of_interest_
                     alsoOnBound.push_back(boundary[i][j]);
-//                    std::cout<<"removing the vertex "<<boundary[i][j]<<" from the list of vertices of interest"<<std::endl;
                 }
             }
 
         }
+
+        double maxX = V.col(0).maxCoeff();
+        double minX = V.col(0).minCoeff();
+        double maxY = V.col(1).maxCoeff();
+        double minY = V.col(1).minCoeff();
+        VectorXd middle = VectorXd::Zero(3);
+        middle(0) = (maxX + minX)/2; // 173./2;
+        middle(1) = (maxY + minY)/2; //225./2;
+        middle(2) = -94.7724;
+        boundary_points_.push_back(middle);
 
 
         std::cout<<"Boundary points: "<<boundary_points_.size()<<std::endl;
@@ -85,7 +93,7 @@ public:
         igl::edge_lengths(V_, F_, currentRestLengths);
         vector<vector<int>> vertexFaceAdjecencyList;
         createVertexFaceAdjacencyList(F_, vertexFaceAdjecencyList);
-        double gravityFactor = 0.05;
+        double gravityFactor = 0.01;
 
         for(int i = 0; i < vertices_of_interest_.size(); i++){
             int v = vertices_of_interest_[i];
@@ -122,10 +130,14 @@ public:
             force += gravity;
             tensionForcePerVert.row(i) = force;
         }
+        cout<<"tensionForcePerVert: "<<tensionForcePerVert<<endl;
 
         // precompute the heights for each vertex boundary poiunt pair
-        minHeightsPerVertPerPole = computeAllMinHeights();
-//        cout<<"minHeightsPerVertPerPole: "<<minHeightsPerVertPerPole<<endl<<"**************************"<<endl;
+//        minHeightsPerVertPerPole = computeAllMinHeights(V_.col(2).minCoeff()-10,maxHeight_);
+        computeAllRanges(V_.col(2).minCoeff()-10,maxHeight_, minHeightsPerVertPerPole, maxHeightsPerVertPerPole);
+        cout<<"finished computing the ranges "<<boundary_points_.size()<<endl;
+        poleHeights = computePoleHeights(boundary_points_.size() );
+        cout<<"finished computing the min heights"<<endl;
     }
 
     // Compute a point on the boundary based on parameter s ∈ [0,1]
@@ -135,13 +147,48 @@ public:
         boundary_pos[2] = h; // Set the height to h
         return boundary_pos;
     }
+    VectorXd computePoleHeights(int numPoles){
+        VectorXd maxPoleHeight = VectorXd ::Zero(numPoles);
+        maxPoleHeight.setConstant(maxHeight_);
+        double base = V_.col(2).minCoeff();
+        double epsilon = 1e-3;
+        cout<<numPoles<<" num Poles and max height "<<maxHeight_<<endl;
 
+        for(int i =0 ; i<numPoles-1; i++){
+//            cout<<numPoles<<" pole point "<<i<<endl;
+//            return maxPoleHeight;
+            Eigen::Vector3d pole_point = boundary_points_[i];
+            pole_point(2) = base;
+            // direction is straight up!
+            Eigen::Vector3d direction= Eigen::Vector3d ::Zero();
+            direction(2) = 1;
+            // find intersections with the mesh
+            std::vector<igl::Hit> hits;
+            bool found = ray_mesh_intersect(pole_point, direction, V_, F_, hits);
+            if(found){
+                double tmin= 1e9;
+                for (const auto& hit : hits){
+                    if(hit.t< epsilon) continue;
+                    VectorXd intersectPoint = pole_point + hit.t * direction;
+                    if((intersectPoint-boundary_points_[i]).norm() <= epsilon){
+                        continue;
+                    }
+
+                    tmin = std::min(tmin, static_cast<double>(hit.t));
+                }
+                maxPoleHeight(i) = base+tmin;
+            }
+            cout<<pole_point.transpose()<< " pole point "<<i<<" height "<<maxPoleHeight(i)<<endl;
+        }
+        return maxPoleHeight;
+    }
     double computeMinHeight(const Eigen::Vector3d& vertPos, const Eigen::Vector3d& polePos,
                             const igl::AABB<Eigen::MatrixXd, 3>& tree,int vertIdx, int poleIdx,
-                            double h_min = 0.01, double h_max = 100.0,
+                            double h_min , double h_max,
                             double epsilon = 1e-4) {
         double low = h_min, high = h_max, best = h_max;
-//        if(vertIdx== 87)cout<<endl<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<endl;
+        bool foundValidHeight = false;
+
         while ((high - low) > epsilon) {
             double mid = 0.5 * (low + high);
 //            if(vertIdx== 87)cout<<"with poleIDx "<<poleIdx<<"low: "<<low<<" high: "<<high<<" mid "<<mid<<endl;
@@ -151,7 +198,6 @@ public:
             Eigen::RowVector3d source = vertPos.transpose();
             Eigen::RowVector3d target = pole_point.transpose();
             Eigen::RowVector3d dir = target - source;
-//            if(vertIdx== 87) cout<<source<<" and target "<<target<<" and dir "<<dir<<endl;
 
             // Check for intersection using libigl::ray_mesh_intersect
             Eigen::Vector3d d = dir.normalized();
@@ -160,7 +206,6 @@ public:
             bool found = tree.intersect_ray(V_, F_, source, dir, 1e-6, hit);
             bool found1 = ray_mesh_intersect( source, dir, V_, F_,hits);
 
-//            if(vertIdx== 87)cout<<"found "<<found<<" "<<hit.t<<" "<<dir.norm()<<" "<<mid<<" "<<dir<<endl;
             bool anyWithinSegment= false ;
             for(int i = 0; i<hits.size(); i++){
                 if(hits[i].t< dir.norm() && hits[i].t> epsilon){
@@ -175,14 +220,118 @@ public:
             } else {
                 best = mid; // valid height, try smaller
                 high = mid;
+                foundValidHeight = true;
+
             }
         }
-//        if(vertIdx== 87)cout<<"returning "<<best<<endl;
+
+        if (!foundValidHeight) {
+            return -2 * h_min;
+        }
+
 
         return best;
     }
 
-    Eigen::MatrixXd computeAllMinHeights(){
+    std::pair<double, double> computeRange(
+            const Eigen::Vector3d& vertPos,
+            const Eigen::Vector3d& polePos,
+            const igl::AABB<Eigen::MatrixXd, 3>& tree,
+            int vertIdx, int poleIdx,
+            double h_min, double h_max,
+            double step = 1., double epsilon = 1e-6) {
+
+        std::vector<std::pair<double, double>> valid_ranges;
+        bool in_valid_range = false;
+        double range_start = -1;
+//        if(poleIdx ==-1) cout<<"starting with hmin "<<h_min<<" hmax "<<h_max<<endl;
+        for (double h = h_min; h <= h_max; h += step) {
+            Eigen::Vector3d pole_point(polePos(0), polePos(1), h);
+
+            Eigen::RowVector3d source = vertPos.transpose();
+            Eigen::RowVector3d target = pole_point.transpose();
+            Eigen::RowVector3d dir = target - source;
+
+            std::vector<igl::Hit> hits;
+            bool found = ray_mesh_intersect(source, dir.normalized(), V_, F_, hits);
+
+            bool intersects = false;
+            for (const auto& hit : hits) {
+                if (hit.t < dir.norm() && hit.t > epsilon) {
+                    intersects = true;
+                    if(poleIdx ==-1) {
+//                        cout<<source<<" source "<<endl;
+//                        cout<<target<<" target "<<endl;
+//                        cout<<" lenght is "<<dir.norm()<<endl;
+//                        cout<<"found an intersection "<<hit.t<<" in direction "<<dir<<endl;
+//                        cout<<"at face "<<hit.id<<endl;
+
+                    }
+                    break;
+//                    return {-1,-1};
+                }
+            }
+
+            if (!intersects) {
+                if (!in_valid_range) {
+                    range_start = h;
+                    in_valid_range = true;
+                }
+            } else {
+                if (in_valid_range) {
+                    valid_ranges.push_back({range_start, h - step});
+                    in_valid_range = false;
+                }
+            }
+        }
+
+        if (in_valid_range) {
+            valid_ranges.push_back({range_start, h_max});
+        }
+
+        // Return the *first* valid range found, or {-1, -1} if none
+        if (!valid_ranges.empty()) {
+            return valid_ranges.front();
+        } else {
+            return { -1, -1 };
+        }
+    }
+
+    void computeAllRanges(double h_min, double h_max, Eigen::MatrixXd& minHeightsPerVertPerPole_, Eigen::MatrixXd& maxHeightsPerVertPerPole_){
+        int vert = vertices_of_interest_.size();
+        int poles = boundary_points_.size();
+
+        igl::AABB<Eigen::MatrixXd, 3> tree;
+        tree.init(V_, F_);
+        double eps = 1e-5;
+        minHeightsPerVertPerPole_= Eigen::MatrixXd::Zero(vert, poles);
+        maxHeightsPerVertPerPole_= Eigen::MatrixXd::Zero(vert, poles);
+
+        for (int i = 0; i < vert; i++){
+            cout<<"computing range for vert "<<i<<endl;
+            Eigen::Vector3d vertPos = V_.row(vertices_of_interest_[i]);
+            for (int j = 0; j < poles; j++){
+                Eigen::Vector3d polePos = boundary_points_[j];
+                int poleIdx = j;
+                if(j==poles-1){
+                    poleIdx = -1;
+                }
+                std::pair<double, double> range = computeRange(vertPos,polePos,tree, vertices_of_interest_[i], poleIdx,  h_min ,  h_max);
+                if(j==poles-1){
+                    cout<<vertices_of_interest_[i]<< " the range for vert "<<i<<" and them middle pole "<<j<<" is "<<range.first<<" "<<range.second<<endl;
+                }
+                if (range.first != -1 && range.second != -1) {
+                    minHeightsPerVertPerPole_(i, j) = range.first;
+                    maxHeightsPerVertPerPole_(i, j) = range.second;
+                } else {
+                    minHeightsPerVertPerPole_(i, j) = -2 * h_min;
+                    maxHeightsPerVertPerPole_(i, j) = -2 * h_min;
+                }
+            }
+        }
+
+    }
+    Eigen::MatrixXd computeAllMinHeights(double h_min , double h_max){
         igl::AABB<Eigen::MatrixXd, 3> tree;
         tree.init(V_, F_);
         int vert = vertices_of_interest_.size();
@@ -196,7 +345,7 @@ public:
             vertPos(2) += 1e-4;
             for (int j = 0; j < poles; j++){
                 Eigen::Vector3d polePos = boundary_points_[j];
-                minHeightsPerVertPerPole_(i, j) = eps+ computeMinHeight(vertPos,polePos, tree, vertices_of_interest_[i], j);
+                minHeightsPerVertPerPole_(i, j) = eps+ computeMinHeight(vertPos,polePos, tree, vertices_of_interest_[i], j,  h_min ,  h_max);
 //                cout<<"min height for vert "<<vertices_of_interest_[i]<<" and pole "<<j<<" is "<<minHeightsPerVertPerPole_(i, j)<<endl;
 
 //                    std::vector<std::vector<int>> boundary;
@@ -229,13 +378,13 @@ public:
             // Create variables for the s parameters (boundary positions)
             std::vector<GRBVar> s_vars;
             int maxVal = boundary_points_.size()-1;
-            for (int i = 0; i < max_boundary_points_; i++) {
+            for (int i = 0; i < max_NumberOf_boundary_points_; i++) {
                 s_vars.push_back(model.addVar(0.0, maxVal, 0.0, GRB_INTEGER, "s_" + std::to_string(i)));
             }
 
             // For each s_var[j], create indicator variables for each possible index value
             std::vector<std::vector<GRBVar>> s_index_indicators;
-            for (int j = 0; j < max_boundary_points_; j++) {
+            for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                 std::vector<GRBVar> indicators;
                 for (int k = 0; k <= maxVal; k++) {
                     indicators.push_back(model.addVar(0.0, 1.0, 0.0, GRB_BINARY,
@@ -260,7 +409,7 @@ public:
             // add a constraint that each position may appear only once
             for (int k = 0; k <= maxVal; k++) {
                 GRBLinExpr indicatorSum = 0;
-                for (int j = 0; j < max_boundary_points_; j++) {
+                for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                     indicatorSum += s_index_indicators[j][k];
                 }
                 model.addConstr(indicatorSum <= 1, "only_one_" + std::to_string(k));
@@ -276,31 +425,42 @@ public:
 
             // Create variables and constraints
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
-                double lowerBound = 0;//V_(vertices_of_interest_[i], 2);
-                for (int j = 0; j < max_boundary_points_; j++) {
+                double lowerBound = V_.col(2).minCoeff();//V_(vertices_of_interest_[i], 2);
+                for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                     // Height variable for this connection
                     h_vars[i].push_back(model.addVar(lowerBound, maxHeight_, 0.0, GRB_CONTINUOUS,
                                                      "h_" + std::to_string(i) + "_" + std::to_string(j)));
 
-                    // Binary variable indicating if this connection is used
+                    // variable indicating if this connection is used
                     use_connection[i].push_back(model.addVar(0.0, maxForcePerRope_, 0.0, GRB_CONTINUOUS,//GRB_BINARY,
                                                              "use_" + std::to_string(i) + "_" + std::to_string(j)));
                 }
             }
             // make sure we avoid really small values
             for (int i = 0 ; i< vertices_of_interest_.size(); i++){
-                for (int j = 0; j < max_boundary_points_; j++) {
-                    model.addConstr(use_connection[i][j] >= 0.3, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
+                for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
+                    //changed
+//                    model.addConstr(use_connection[i][j] >= 0.05, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
                 }
             }
 
+            double nonValue =-2*( V_.col(2).minCoeff()-10);
             // gen constraint that we have at least the computed value
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
-                for (int j = 0; j < max_boundary_points_; j++) {
+                for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                     for(int k = 0 ; k<maxVal; k++){
                         double minH = minHeightsPerVertPerPole(i, k);
+                        double maxH = maxHeightsPerVertPerPole(i, k);
+//                        if (minH == nonValue )
+//                        {
+//                            model.addConstr(s_index_indicators[j][k] == 0, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
+//                            continue;
+//                        }
                         // Add constraint that h_vars[i][j] is less than the maximum height
                         model.addGenConstrIndicator(s_index_indicators[j][k], 1, h_vars[i][j] >= minH, "max_height_" + std::to_string(i) + "_" + std::to_string(j));
+                        model.addGenConstrIndicator(s_index_indicators[j][k], 1, h_vars[i][j] <= maxH, "max_height_" + std::to_string(i) + "_" + std::to_string(j));
+                        // make sure the pole is small enough to not interfere with the mesh itself, percomputed values
+                        model.addGenConstrIndicator(s_index_indicators[j][k], 1, h_vars[i][j] <= poleHeights[k], "dummyMaxPolesHeight");
                     }
                 }
             }
@@ -308,14 +468,15 @@ public:
             // Add constraint: each vertex connects to at most max_connections_per_vertex boundary points
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
                 GRBLinExpr sum_connections = 0;
-                for (int j = 0; j < max_boundary_points_; j++) {
+                for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                     sum_connections += use_connection[i][j];
                 }
-                model.addConstr(sum_connections <= max_connections_per_vertex_,
-                                "max_conn_" + std::to_string(i));
+//                model.addConstr(sum_connections <= max_connections_per_vertex_,
+//                                "max_conn_" + std::to_string(i));
 
-                // Ensure at least one connection per vertex
-                model.addConstr(sum_connections >= 1, "min_conn_" + std::to_string(i));
+//                 Ensure at least one connection per vertex
+// possible source of issues
+//                model.addConstr(sum_connections >= 0.1, "min_conn_" + std::to_string(i));
             }
 
 
@@ -339,7 +500,7 @@ public:
                 GRBQuadExpr b3 = 0;
                 GRBLinExpr used_count = 0;
 
-                for (int j = 0; j < max_boundary_points_; j++) {
+                for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                     // Add connection penalty, this term seems fine
                     objective += connection_penalty_ * use_connection[i][j];
                     for(int l = 0 ; l<=maxVal; l++){
@@ -362,35 +523,50 @@ public:
                 GRBQuadExpr b2_used = b2_lin -vCurr(1) * used_count;
                 GRBQuadExpr b3_used = b3_lin -vCurr(2) * used_count;
 
-                // linearize the vector
-                GRBVar b1_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
-                model.addQConstr(b1_used_lin == b1_used , "b1_used_lin" + std::to_string(i));
-                GRBVar b2_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
-                model.addQConstr(b2_used_lin == b2_used , "b2_used_lin" + std::to_string(i));
-                GRBVar b3_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
-                model.addQConstr(b3_used_lin == b3_used , "b3_used_lin" + std::to_string(i));
+                // test linearize
+                GRBVar b1_used_abs = model.addVar(-0, upperBound, 0.0, GRB_CONTINUOUS);
+                model.addConstr(b1_used_abs >= b1_used-  vertex_normal(0), "b1_used_lin" + std::to_string(i));
+                model.addConstr(b1_used_abs >= -(b1_used-  vertex_normal(0)), "b1_used_lin" + std::to_string(i));
+                GRBVar b2_used_abs = model.addVar(-0, upperBound, 0.0, GRB_CONTINUOUS);
+                model.addConstr(b2_used_abs >= b2_used-  vertex_normal(1), "b2_used_lin" + std::to_string(i));
+                model.addConstr(b2_used_abs >= -(b2_used-  vertex_normal(1)), "b2_used_lin" + std::to_string(i));
+                GRBVar b3_used_abs = model.addVar(-0, upperBound, 0.0, GRB_CONTINUOUS);
+                model.addConstr(b3_used_abs >= b3_used-  vertex_normal(2), "b3_used_lin" + std::to_string(i));
+                model.addConstr(b3_used_abs >= -(b3_used-  vertex_normal(2)), "b3_used_lin" + std::to_string(i));
 
-                // compute the norm
-                double epsilon = 1e-6;
+                objective += normAlignWeight_* (b1_used_abs + b2_used_abs + b3_used_abs) ;
+                // end test linearize
 
-                GRBQuadExpr norm = b1_used_lin *b1_used_lin + b2_used_lin*b2_used_lin + b3_used_lin*b3_used_lin + epsilon;
-                GRBVar norm_var = model.addVar(0.0, upperBound, 0.0, GRB_CONTINUOUS);
-//                objective += norm_var * normLenFactor;
-                model.addQConstr(norm_var == norm, "norm_" + std::to_string(i));
-                GRBVar norm_inv = model.addVar(0.0, upperBound, 0.0, GRB_CONTINUOUS);
-                model.addGenConstrPow(norm_inv, norm_var, -0.5, "norm_inv_" + std::to_string(i));
 
-                GRBQuadExpr alignment1 = (b1_used_lin *norm_inv - vertex_normal(0)) ;
-                GRBQuadExpr alignment2 = (b2_used_lin *norm_inv - vertex_normal(1)) ;
-                GRBQuadExpr alignment3 = (b3_used_lin *norm_inv - vertex_normal(2));
-                GRBVar al1 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
-                GRBVar al2 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
-                GRBVar al3 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
-                model.addQConstr(al1 == alignment1, "al1_" + std::to_string(i));
-                model.addQConstr(al2 == alignment2, "al2_" + std::to_string(i));
-                model.addQConstr(al3 == alignment3, "al3_" + std::to_string(i));
-
-                objective += normAlignWeight_ * (al1*al1 + al2*al2 + al3*al3); // normAlignWeight * alignment;
+//                // linearize the vector
+//                GRBVar b1_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
+//                model.addQConstr(b1_used_lin == b1_used , "b1_used_lin" + std::to_string(i));
+//                GRBVar b2_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
+//                model.addQConstr(b2_used_lin == b2_used , "b2_used_lin" + std::to_string(i));
+//                GRBVar b3_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
+//                model.addQConstr(b3_used_lin == b3_used , "b3_used_lin" + std::to_string(i));
+//
+//                // compute the norm
+//                double epsilon = 1e-6;
+//
+//                GRBQuadExpr norm = b1_used_lin *b1_used_lin + b2_used_lin*b2_used_lin + b3_used_lin*b3_used_lin + epsilon;
+//                GRBVar norm_var = model.addVar(0.0, upperBound, 0.0, GRB_CONTINUOUS);
+////                objective += norm_var * normLenFactor;
+//                model.addQConstr(norm_var == norm, "norm_" + std::to_string(i));
+//                GRBVar norm_inv = model.addVar(0.0, upperBound, 0.0, GRB_CONTINUOUS);
+//                model.addGenConstrPow(norm_inv, norm_var, -0.5, "norm_inv_" + std::to_string(i));
+//
+//                GRBQuadExpr alignment1 = (b1_used_lin *norm_inv - vertex_normal(0)) ;
+//                GRBQuadExpr alignment2 = (b2_used_lin *norm_inv - vertex_normal(1)) ;
+//                GRBQuadExpr alignment3 = (b3_used_lin *norm_inv - vertex_normal(2));
+//                GRBVar al1 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
+//                GRBVar al2 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
+//                GRBVar al3 = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
+//                model.addQConstr(al1 == alignment1, "al1_" + std::to_string(i));
+//                model.addQConstr(al2 == alignment2, "al2_" + std::to_string(i));
+//                model.addQConstr(al3 == alignment3, "al3_" + std::to_string(i));
+//
+//                objective += normAlignWeight_ * (al1*al1 + al2*al2 + al3*al3); // normAlignWeight * alignment;
 
             }
 
@@ -413,17 +589,20 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
                 model.get(GRB_IntAttr_Status) == GRB_TIME_LIMIT) {
                 // Store results
                 boundary_params_.clear();
-                for (int i = 0; i < max_boundary_points_; i++) {
+                for (int i = 0; i < max_NumberOf_boundary_points_; i++) {
                     boundary_params_.push_back(s_vars[i].get(GRB_DoubleAttr_X));
                 }
 
-                heights_.resize(vertices_of_interest_.size(), std::vector<double>(max_boundary_points_, 0.0));
-                connection_status_.resize(vertices_of_interest_.size(), std::vector<double>(max_boundary_points_, 0.0));
+                heights_.resize(vertices_of_interest_.size(), std::vector<double>(max_NumberOf_boundary_points_, 0.0));
+                connection_status_.resize(vertices_of_interest_.size(), std::vector<double>(max_NumberOf_boundary_points_, 0.0));
 
                 for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
-                    for (int j = 0; j < max_boundary_points_; j++) {
+                    for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                         heights_[i][j] = h_vars[i][j].get(GRB_DoubleAttr_X);
                         connection_status_[i][j] = use_connection[i][j].get(GRB_DoubleAttr_X);//(use_connection[i][j].get(GRB_DoubleAttr_X) > 0.5);
+                        if(connection_status_[i][j] < 1e-3){
+                            connection_status_[i][j] = 0;
+                        }
                     }
                 }
 
@@ -469,7 +648,7 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
          Eigen::Vector3d vertex_normal = N_.row(vertices_of_interest_[i]).normalized();
          Eigen::Vector3d vCurr = V_.row(vertices_of_interest_[i]);
 
-         for (size_t j = 0; j < max_boundary_points_; j++) {
+         for (size_t j = 0; j < max_NumberOf_boundary_points_; j++) {
              if (connection_status_[i][j]>0) {
                  objConnections+= connection_penalty_* connection_status_[i][j];
                  has_connections = true;
@@ -558,7 +737,7 @@ const std::vector<double>& getBoundaryParams() const {
     Eigen::MatrixXd V_;                        // Vertices
     Eigen::MatrixXi F_;                        // Faces
     std::vector<int> vertices_of_interest_;    // Vertex indices to optimize for
-    int max_boundary_points_;                  // Maximum number of boundary points
+    int max_NumberOf_boundary_points_;                  // Maximum number of boundary points
     int max_connections_per_vertex_;           // Maximum connections per vertex
     double connection_penalty_;                // Penalty for each connection
     double normAlignWeight_;               // Weight for normal alignment
@@ -570,6 +749,8 @@ const std::vector<double>& getBoundaryParams() const {
     Eigen::MatrixXd restLengths_;                  // Rest lengths of edges
     Eigen::MatrixXd tensionForcePerVert;         // Tension force per vertex
     Eigen::MatrixXd minHeightsPerVertPerPole;
+    Eigen::MatrixXd maxHeightsPerVertPerPole;
+    Eigen::VectorXd poleHeights;
 
     // Results
     std::vector<double> boundary_params_;                     // s values for boundary points
