@@ -121,8 +121,8 @@ public:
                 // compute forces to both
                 Eigen::Vector3d edge1 = v1 - vi;
                 Eigen::Vector3d edge2 = v2 - vi;
-                Eigen::Vector3d force1 = edge1 * (restLengths_(f, plus2 )- currentRestLengths(f, plus2)) /2;// because the edge appears in two faces
-                Eigen::Vector3d force2 = edge2 * (restLengths_(f, plus1) - currentRestLengths(f, plus1)) /2;
+                Eigen::Vector3d force1 = edge1.normalized() * (currentRestLengths(f, plus2)-restLengths_(f, plus2 )) ;// because the edge appears in two faces
+                Eigen::Vector3d force2 = edge2.normalized() * ( currentRestLengths(f, plus1)- restLengths_(f, plus1) ) ;
                 force += force1 + force2;
 
             }
@@ -165,18 +165,20 @@ public:
             // find intersections with the mesh
             std::vector<igl::Hit> hits;
             bool found = ray_mesh_intersect(pole_point, direction, V_, F_, hits);
+
             if(found){
                 double tmin= 1e9;
+                bool validT = false;
                 for (const auto& hit : hits){
                     if(hit.t< epsilon) continue;
                     VectorXd intersectPoint = pole_point + hit.t * direction;
                     if((intersectPoint-boundary_points_[i]).norm() <= epsilon){
                         continue;
                     }
-
+                    validT = true;
                     tmin = std::min(tmin, static_cast<double>(hit.t));
                 }
-                maxPoleHeight(i) = base+tmin;
+                if(validT) maxPoleHeight(i) = base+tmin;
             }
             cout<<pole_point.transpose()<< " pole point "<<i<<" height "<<maxPoleHeight(i)<<endl;
         }
@@ -232,6 +234,60 @@ public:
 
         return best;
     }
+    bool rayTriangleIntersect(
+            const Vector3d &orig, const Vector3d &dir,
+            const Vector3d &v0, const Vector3d &v1, const Vector3d &v2,
+            double &t)
+    {
+        double EPSILON = 1e-4;
+        Vector3d edge1 = v1 - v0;
+        Vector3d edge2 = v2 - v0;
+
+        Vector3d h = dir.cross(edge2);
+        double a = edge1.dot(h);
+
+        if (std::abs(a) < EPSILON)
+            return false; // Ray is parallel to triangle
+
+        double f = 1.0 / a;
+        Vector3d s = orig - v0;
+        double u = f * s.dot(h);
+        if (u < 0.0 || u > 1.0)
+            return false;
+
+        Vector3d q = s.cross(edge1);
+        double v = f * dir.dot(q);
+        if (v < 0.0 || u + v > 1.0)
+            return false;
+
+        // At this stage we can compute t to find out where the intersection point is on the line
+        t = f * edge2.dot(q);
+        if (t > EPSILON)
+            return true; // Ray intersection
+        else
+            return false; // Line intersection but not a ray intersection
+    }
+
+
+    void findRayMeshIntersections(
+            const Vector3d &source,
+            const Vector3d &dir,
+            const MatrixXd &V_,
+            const MatrixXi &F_,
+            std::vector<double> &hits)
+    {
+        hits.clear();
+        for (int i = 0; i < F_.rows(); ++i) {
+            Vector3d v0 = V_.row(F_(i, 0));
+            Vector3d v1 = V_.row(F_(i, 1));
+            Vector3d v2 = V_.row(F_(i, 2));
+
+            double t;
+            if (rayTriangleIntersect(source, dir, v0, v1, v2, t)) {
+                hits.push_back(t);
+            }
+        }
+    }
 
     std::pair<double, double> computeRange(
             const Eigen::Vector3d& vertPos,
@@ -252,23 +308,15 @@ public:
             Eigen::RowVector3d target = pole_point.transpose();
             Eigen::RowVector3d dir = target - source;
 
-            std::vector<igl::Hit> hits;
-            bool found = ray_mesh_intersect(source, dir.normalized(), V_, F_, hits);
-
+//            std::vector<igl::Hit> hits;
+//            bool found = ray_mesh_intersect(source, dir.normalized(), V_, F_, hits);
+            vector<double> hitsV;
+            findRayMeshIntersections(source, dir.normalized(), V_, F_, hitsV);
             bool intersects = false;
-            for (const auto& hit : hits) {
-                if (hit.t < dir.norm() && hit.t > epsilon) {
+            for (const auto& hit : hitsV) {
+                if (hit < dir.norm() && hit > epsilon) {
                     intersects = true;
-                    if(poleIdx ==-1) {
-//                        cout<<source<<" source "<<endl;
-//                        cout<<target<<" target "<<endl;
-//                        cout<<" lenght is "<<dir.norm()<<endl;
-//                        cout<<"found an intersection "<<hit.t<<" in direction "<<dir<<endl;
-//                        cout<<"at face "<<hit.id<<endl;
-
-                    }
                     break;
-//                    return {-1,-1};
                 }
             }
 
@@ -331,6 +379,7 @@ public:
         }
 
     }
+
     Eigen::MatrixXd computeAllMinHeights(double h_min , double h_max){
         igl::AABB<Eigen::MatrixXd, 3> tree;
         tree.init(V_, F_);
@@ -476,7 +525,7 @@ public:
 
 //                 Ensure at least one connection per vertex
 // possible source of issues
-//                model.addConstr(sum_connections >= 0.1, "min_conn_" + std::to_string(i));
+                model.addConstr(sum_connections >= 0.001, "min_conn_" + std::to_string(i));
             }
 
 
@@ -538,7 +587,7 @@ public:
                 // end test linearize
 
 
-//                // linearize the vector
+                // linearize the vector
 //                GRBVar b1_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
 //                model.addQConstr(b1_used_lin == b1_used , "b1_used_lin" + std::to_string(i));
 //                GRBVar b2_used_lin = model.addVar(-upperBound, upperBound, 0.0, GRB_CONTINUOUS);
