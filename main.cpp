@@ -116,7 +116,7 @@ Geo::Box2<ScalarType> TriMeshBoxUV;
 
 bool HasUVMapping = false;
 bool ShowUV = false;
-bool tenso_condition=true;
+bool tenso_condition = true;
 bool showRopes = false;
 std::vector<Geo::Point3<double>> lampPostVert, ropeVert;
 std::vector<std::pair<int, int>> lampPostEdge, ropeEdge;
@@ -237,7 +237,7 @@ Geo::Point3<ScalarType> solved_mesh_color(0.79, 0.9, 0.87);
 // typedef enum ColorMode { CMUniform, CMError, CMDistortion };
 // ColorMode CMOde = CMUniform;
 // ColorMode OLDCMOde = CMUniform;
-#define MAX_DISTORTION  0.1
+#define MAX_DISTORTION 0.1
 void UpdateFaceColor() {
 
   OldDrawColorMode = DrawColorMode;
@@ -269,7 +269,8 @@ void UpdateFaceColor() {
     return;
   }
   if (DrawColorMode == 2) {
-    GetColorByScalar<ScalarType>(MOut.FaceDistortion, MAX_DISTORTION,0, FaceColSolved);
+    GetColorByScalar<ScalarType>(MOut.FaceDistortion, MAX_DISTORTION, 0,
+                                 FaceColSolved);
     FaceColOriginal = FaceColSolved;
     return;
   }
@@ -513,6 +514,59 @@ void CreateOutputFolder() {
   }
 }
 
+void SaveStats() {
+  assert(!PathMesh.empty());
+  std::string PathStats =
+      folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+  PathStats += std::string("_stats.txt");
+
+  std::ofstream fout(PathStats.c_str());
+  if (!fout)
+    return;
+
+  // save the number of patches
+  fout << "Num Patches:" << MOut.Patches3D.size() << "\n";
+  fout << "Num Anchors:" << MOut.anchorVert.size() << "\n";
+
+  // then compute hausdorrf Distance
+  fout << "Used Max Error (perc of BBDiag):" << maxErrRatio*100 << "\n";
+
+  ScalarType AvgDist0, MaxDist0;
+  Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
+                                   Connectivity, AvgDist0, MaxDist0);
+  AvgDist0 /= MeshBox.Diag();
+  MaxDist0 /= MeshBox.Diag();
+  AvgDist0 *= 100;
+  MaxDist0 *= 100;
+
+  ScalarType AvgDist1, MaxDist1;
+  Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+                                   Connectivity, AvgDist1, MaxDist1);
+  AvgDist1 /= MeshBox.Diag();
+  MaxDist1 /= MeshBox.Diag();
+  AvgDist1 *= 100;
+  MaxDist1 *= 100;
+
+  fout << "Dist Tenso  - Target (perc of BBDiag) AVG:" << AvgDist0
+       << " Max:" << MaxDist0 << "\n";
+  fout << "Dist Target - Tenso  (perc of BBDiag) AVG:" << AvgDist1
+       << " Max:" << MaxDist1 << "\n";
+
+  ScalarType MaxDist =
+      *std::max_element(MOut.FaceDistortion.begin(), MOut.FaceDistortion.end());
+
+  ScalarType AvgDist = std::accumulate(MOut.FaceDistortion.begin(),
+                                       MOut.FaceDistortion.end(), 0.0);
+
+  AvgDist /= MOut.FaceDistortion.size();
+  // MOut.FaceDistortion
+
+  fout << "Max Distortion:" << MaxDist << "\n";
+  fout << "Avg Distortion:" << AvgDist << "\n";
+
+  fout.close();
+}
+
 void SaveTargetMesh() {
   assert(!PathMesh.empty());
   std::string PathRemMesh =
@@ -531,7 +585,6 @@ void SavePatch() {
   std::string PathPatch =
       folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathPatch += std::string("_target.patch");
-  ;
   PDeco.SavePatchesLayout(PathPatch);
 }
 
@@ -717,7 +770,7 @@ bool single_sing_cond = true;
 int MinSides = 3;
 int MaxSides = 6;
 
-TensostructuresCondition TCond(VertPos, Connectivity, MParam, MOut,DParam);
+TensostructuresCondition TCond(VertPos, Connectivity, MParam, MOut, DParam);
 
 void InitConditions() {
 
@@ -1154,15 +1207,14 @@ void GetFixedVert(std::vector<int> &FixedV) {
 }
 
 bool MakeDevelopable() {
-  bool HasP= (MembraneSolver<ScalarType>::SolveDevelopable(DParam,MOut));
-  
+  bool HasP = (MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut));
+
   Geo::OutlinePacker<ScalarType> OPack;
-  OPack.Pack(MOut.AssembledPatches_SplitUV, 
-             MOut.AssembledPatches_Connectivity,
+  OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
              TriMeshBoxUV.Diag() / 100);
 
-  Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, 
-                      NextFSplit,NextESplit);
+  Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
+                      NextESplit);
 
   HasUVMapping = HasP;
   TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
@@ -1188,7 +1240,8 @@ bool MakeDevelopable() {
 //   bool passedCondition = testPBD.Solve(
 //       DParam.devel_num_ite, DParam.devel_sub_step, updatedVin3D,
 //       distortionPerFace, patches2DV, patches2DF, patches3DV, patches3DF,
-//       DParam.devel_maxAllowed_AverageStretch, DParam.devel_maxAllowed_Stretch,
+//       DParam.devel_maxAllowed_AverageStretch,
+//       DParam.devel_maxAllowed_Stretch,
 //       DParam.devel_maxAllowed_DistanceFromPosition);
 
 //   MOut.FaceDistortion = std::vector<ScalarType>(distortionPerFace.data(),
@@ -1241,7 +1294,8 @@ bool MakeDevelopable() {
 //   TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
 
 //   Geo::OutlinePacker<ScalarType> OPack;
-//   OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
+//   OPack.Pack(MOut.AssembledPatches_SplitUV,
+//   MOut.AssembledPatches_Connectivity,
 //              TriMeshBoxUV.Diag() / 100);
 
 //   Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
@@ -1273,7 +1327,7 @@ void SetToolBar() {
 
   ImGui::Checkbox("Final Step Q Cnstr", &second_step_quadr_constr);
   ImGui::Checkbox("Make Develop In Deco", &TCond.make_developable);
-  
+
   if (ImGui::Button("Batch Process")) {
     // SPLIT IF NEEDED
     if (UseSymmetry)
@@ -1326,7 +1380,6 @@ void SetToolBar() {
     InitAnchMesh();
 
     UpdateFaceColor();
-
   }
 
   if ((UseSymmetry) && (!OldUseSymmetry))
@@ -1632,6 +1685,7 @@ void SetToolBar() {
       SaveTensoStructure();
       SaveScenario();
       SaveSVG();
+      SaveStats();
     }
     // if (ImGui::Button("Save Mesh")) {
     //   SaveMesh();
