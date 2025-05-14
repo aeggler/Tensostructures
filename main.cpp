@@ -118,6 +118,7 @@ bool HasUVMapping = false;
 bool ShowUV = false;
 bool tenso_condition = true;
 bool showRopes = false;
+bool drawground = false;
 std::vector<Geo::Point3<double>> lampPostVert, ropeVert;
 std::vector<std::pair<int, int>> lampPostEdge, ropeEdge;
 
@@ -529,7 +530,7 @@ void SaveStats() {
   fout << "Num Anchors:" << MOut.anchorVert.size() << "\n";
 
   // then compute hausdorrf Distance
-  fout << "Used Max Error (perc of BBDiag):" << maxErrRatio*100 << "\n";
+  fout << "Used Max Error (perc of BBDiag):" << maxErrRatio * 100 << "\n";
 
   ScalarType AvgDist0, MaxDist0;
   Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
@@ -1140,6 +1141,8 @@ bool crossF = (SParam.NDir == 4);
 void SetRenderBar() {
   ImGui::Begin("Render", NULL, ImGuiWindowFlags_AlwaysAutoResize);
 
+  ImGui::Checkbox("Show Ground", &drawground);
+
   ImGui::Checkbox("Show UV", &ShowUV);
   if (!HasUVMapping)
     ShowUV = false;
@@ -1596,9 +1599,9 @@ void SetToolBar() {
   // // return updated mesh, one argument is the distortion colorized
   if (ImGui::CollapsingHeader("Developable")) {
     ImGui::InputInt("Ite Devel", &DParam.devel_num_ite);
-    DParam.devel_num_ite = std::max(DParam.devel_num_ite, 10);
+    DParam.devel_num_ite = std::max(DParam.devel_num_ite, 0);
     ImGui::InputInt("Substep Devel", &DParam.devel_sub_step);
-    DParam.devel_sub_step = std::max(DParam.devel_sub_step, 5);
+    DParam.devel_sub_step = std::max(DParam.devel_sub_step, 0);
 
     ImGui::InputDouble("Ave Stretch", &DParam.devel_maxAllowed_AverageStretch,
                        0.0, 0.0, "%.3f");
@@ -1852,14 +1855,15 @@ void GLDrawMesh() {
   glLineWidth(line_thick);
 
   // DRAW THE GROUND
-  GLDraw::glColor(Geo::Point3<ScalarType>(0.88, 1.0, 1.0));
-  GLDraw::DrawSurfaceMesh<ScalarType>(GroundPos, GroundFaces, FaceNormalsGround,
-                                      VertNormalsGround, true, false, true,
-                                      false);
+  if (drawground) {
+    GLDraw::glColor(Geo::Point3<ScalarType>(0.88, 1.0, 1.0));
+    GLDraw::DrawSurfaceMesh<ScalarType>(GroundPos, GroundFaces,
+                                        FaceNormalsGround, VertNormalsGround,
+                                        true, false, true, false);
 
-  GLDraw::GLDrawBorders<ScalarType>(GroundPos, GroundFaces, NextFGround,
-                                    (ScalarType)10);
-
+    GLDraw::GLDrawBorders<ScalarType>(GroundPos, GroundFaces, NextFGround,
+                                      (ScalarType)10);
+  }
   GLDraw::glColor(Geo::Point3<ScalarType>(1, 0.9, 0.55));
 
   // DRAW THE BORDERS
