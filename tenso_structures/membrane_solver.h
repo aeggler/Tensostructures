@@ -87,7 +87,10 @@ public:
   };
 
 private:
-  static void
+    static PBD* testPBD;
+
+
+    static void
   UpdateSolveSetup(MinimalSurfaceSolverCurvAligned<ScalarType> &MinAlign,
                    const MembraneParam &MParam) {
     MinAlign.MinSolutionGap = MParam.SolutionGap;
@@ -223,7 +226,78 @@ public:
                                     MOut.anchorVert, MOut.subV, MOut.subF,
                                     MOut.nonTensileV, MOut.nonTensileF);
   }
+  static bool SolveDevelopableOnlyMap(DevelParam &DParam, MembraneOutput &MOut){
 
+      if (MOut.subV.rows() == 0) {
+          std::cout << "No data for simulation submesh! Will crash, sorry..."
+                    << std::endl;
+          return false;
+      }
+
+      PBD testPBD(MOut.V, MOut.F, MOut.boundarySet, MOut.anchorVert, MOut.subV,
+                  MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
+
+      // testPBD.Solve(50, 5);
+      vector<MatrixXd> patches2DV, patches3DV;
+      vector<MatrixXi> patches2DF, patches3DF;
+      MatrixXd updatedVin3D;
+      MatrixXd distortionPerFace; // dimension: #faces x 1, max stress per face
+
+      // //        testPBD.get2DPatches(patchesV, patchesF);
+      bool passedCondition = testPBD.solveJustMaping(
+              DParam.devel_num_ite, DParam.devel_sub_step, updatedVin3D,
+              distortionPerFace, patches2DV, patches2DF, patches3DV, patches3DF,
+              DParam.devel_maxAllowed_AverageStretch, DParam.devel_maxAllowed_Stretch,
+              DParam.devel_maxAllowed_DistanceFromPosition);
+
+      MOut.FaceDistortion = std::vector<ScalarType>(distortionPerFace.data(),
+                                                    distortionPerFace.data() +
+                                                    distortionPerFace.rows());
+
+      MOut.devRestLengths = testPBD.getRestLengths();
+      // then update the 3D
+      std::vector<std::vector<int>> SolvedFaces;
+      EigenInterface<ScalarType>::GetTriMeshData(MOut.F, updatedVin3D,
+                                                 MOut.SolvedPos, SolvedFaces);
+
+      assert(patches2DV.size() == patches2DF.size());
+      assert(patches3DV.size() == patches2DF.size());
+
+      // VertPosSplitUV.clear();
+      // ConnectivitySplit.clear();
+      MOut.PatchesUV.clear();
+      MOut.Patches3D.clear();
+      MOut.PatchesConnectivity.clear();
+
+      MOut.AssembledPatches_SplitUV.clear();
+      MOut.AssembledPatches_Split3D.clear();
+      MOut.AssembledPatches_Connectivity.clear();
+      // std::vector<Geo::Point2<ScalarType>> AssembledPatches_Connectivity;
+
+      int NumPatches = patches2DV.size();
+      MOut.PatchesUV.resize(patches2DV.size());
+      MOut.Patches3D.resize(patches2DV.size());
+      MOut.PatchesConnectivity.resize(patches2DV.size());
+
+      for (size_t i = 0; i < patches2DV.size(); i++) {
+          EigenInterface<ScalarType>::GetTriMeshData(patches2DF[i], patches2DV[i],
+                                                     MOut.PatchesUV[i],
+                                                     MOut.PatchesConnectivity[i]);
+
+          AppendMesh<ScalarType>(MOut.AssembledPatches_SplitUV,
+                                 MOut.AssembledPatches_Connectivity,
+                                 MOut.PatchesUV[i], MOut.PatchesConnectivity[i]);
+
+          EigenInterface<ScalarType>::GetTriMeshData(patches3DF[i], patches3DV[i],
+                                                     MOut.Patches3D[i],
+                                                     MOut.PatchesConnectivity[i]);
+
+          MOut.AssembledPatches_Split3D.insert(MOut.AssembledPatches_Split3D.end(),
+                                               MOut.Patches3D[i].begin(),
+                                               MOut.Patches3D[i].end());
+      }
+      return true;
+  }
   static bool SolveDevelopable(DevelParam &DParam, MembraneOutput &MOut) {
 
     if (MOut.subV.rows() == 0) {
@@ -232,21 +306,25 @@ public:
       return false;
     }
 
-    PBD testPBD(MOut.V, MOut.F, MOut.boundarySet, MOut.anchorVert, MOut.subV,
-                MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
-
     // testPBD.Solve(50, 5);
     vector<MatrixXd> patches2DV, patches3DV;
     vector<MatrixXi> patches2DF, patches3DF;
     MatrixXd updatedVin3D;
     MatrixXd distortionPerFace; // dimension: #faces x 1, max stress per face
 
-    // //        testPBD.get2DPatches(patchesV, patchesF);
-    bool passedCondition = testPBD.Solve(
-        DParam.devel_num_ite, DParam.devel_sub_step, updatedVin3D,
-        distortionPerFace, patches2DV, patches2DF, patches3DV, patches3DF,
-        DParam.devel_maxAllowed_AverageStretch, DParam.devel_maxAllowed_Stretch,
-        DParam.devel_maxAllowed_DistanceFromPosition);
+//      if( !SolveDevelopableOnlyMapB){
+      PBD testPBD(MOut.V, MOut.F, MOut.boundarySet, MOut.anchorVert, MOut.subV,
+                      MOut.subF, MOut.nonTensileV, MOut.nonTensileF);
+
+//      }
+      bool passedCondition = testPBD.Solve(
+              DParam.devel_num_ite, DParam.devel_sub_step, updatedVin3D,
+              distortionPerFace, patches2DV, patches2DF, patches3DV, patches3DF,
+              DParam.devel_maxAllowed_AverageStretch, DParam.devel_maxAllowed_Stretch,
+              DParam.devel_maxAllowed_DistanceFromPosition);
+
+      // //        testPBD.get2DPatches(patchesV, patchesF);
+
 
     MOut.FaceDistortion = std::vector<ScalarType>(distortionPerFace.data(),
                                                   distortionPerFace.data() +

@@ -648,7 +648,26 @@ void PBD::solveConstrainedVerticesOnBoundary() {
     p.row(i) += boundaryStiffness * dir;
   }
 }
+bool PBD::solveJustMaping(
+        int num_ite,
+        int sub_step,
+        MatrixXd&updated3D, MatrixXd& color,
+        vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
+        vector<MatrixXd>& patches3DV, vector<MatrixXi>& patches3DF,
+        double maxAllowed_AverageStretch,
+        double maxAllowed_Stretch,
+        double maxAllowed_DistanceFromPosition
+        ){
+    solvedMapping= true;
+    edgeLengthsUpdate(1);
+    updated3D = computeStressAndVisualize(1,color);
 
+    get3DPatches(patches3DV, patches3DF);
+    get2DPatches(patches2DV, patches2DF);
+    return analyzeDistortion(maxAllowed_AverageStretch,
+        maxAllowed_Stretch,
+        maxAllowed_DistanceFromPosition);
+}
 bool PBD::Solve(int num_ite,
                 int sub_step,
                 MatrixXd&updated3D, MatrixXd& color,
@@ -660,6 +679,7 @@ bool PBD::Solve(int num_ite,
                 )
 {
   int global_iteration =0;
+  if(solvedMapping) global_iteration++;
   for (size_t s = 0; s <num_ite; s++) {
       cout<<"iteration "<<s<<endl;
      global_iteration++;

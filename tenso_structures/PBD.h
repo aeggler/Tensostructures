@@ -66,6 +66,7 @@ private:
     std::vector<MatrixXi> patch2DFaces, patch3DFaces;
     std::unordered_set<int> globalBoundary;
     VectorXi globalBoundaryVector;
+    bool solvedMapping = false;
 
     double timestep; // size of a timestep
     int num_const_iterations; // number of constraint iterations
@@ -143,6 +144,13 @@ public:
 //        outFile<<endl <<"******************"<< "External update vertices"<<"******************" << endl<<endl;
     };
 //    void Solve(int num_ite = 50, int sub_step = 5);
+    bool solveJustMaping(int num_ite , int sub_step, MatrixXd& updated3D, MatrixXd& color,
+                         vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
+                         vector<MatrixXd>& patches3DV, vector<MatrixXi>& patches3DF,
+                         double maxAllowed_AverageStretch ,
+                         double maxAllowed_Stretch ,
+                         double maxAllowed_DistanceFromPosition);
+
     bool Solve(int num_ite , int sub_step, MatrixXd& updated3D, MatrixXd& color,
                vector<MatrixXd>& patches2DV, vector<MatrixXi>& patches2DF,
                vector<MatrixXd>& patches3DV, vector<MatrixXi>& patches3DF,

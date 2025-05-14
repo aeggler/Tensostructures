@@ -590,12 +590,11 @@ private:
     void keepFixedPointPositionInFirstIterationConstraint(GRBModel &model){
 //        cout<<"keep fixed point position in first iteration constraint"<<endl;
         for (auto i : boundarySet) { // iterate over full indices, get limited ones
-            cout<<i<<endl;
             for(int j = 0; j<3; j++){
                 int idxV = i;
 //                cout<<idxV<<" idxV "<<VertPosTarget.size()<<endl;
                 int idx= VertexVariable(idxV,j);
-//                cout<<idx<<" idx "<<endl;
+//                cout<<idx<<" idx "<<endl;g
 //                cout<<fullToBoundIdx[idxV]<<" fullToBoundIdx "<<endl;
                 ScalarType CurrVal = VertPosTarget[idxV].V(j);
 
@@ -1387,6 +1386,7 @@ public:
             cout << _Fixed[i] << " ";
             fixedVert(_Fixed[i]) = 1;
         }
+
         cout << endl << endl;
 
         findMax();

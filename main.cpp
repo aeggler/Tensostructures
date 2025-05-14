@@ -180,7 +180,7 @@ double maxConnections = 5;
 double connectionPenalty = 0.5;
 double maxHeight = 50;
 double maxForcePerRope = 2;
-double maxErrRatio = 0.1;
+double maxErrRatio = 0.05;//0.1;
 // // remeshing for Multi Res
 // Geo::TriRemParam<ScalarType> RemP;
 
@@ -1208,7 +1208,19 @@ void GetFixedVert(std::vector<int> &FixedV) {
                           BoundaryVerts.end(), std::back_inserter(FixedV));
   }
 }
+bool MakeDevelopableOnlyMap(){
+    bool HasP = (MembraneSolver<ScalarType>::SolveDevelopableOnlyMap(DParam, MOut));
+    Geo::OutlinePacker<ScalarType> OPack;
+    OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
+               TriMeshBoxUV.Diag() / 100);
 
+    Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
+                        NextESplit);
+
+    HasUVMapping = HasP;
+    TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
+return true;
+}
 bool MakeDevelopable() {
   bool HasP = (MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut));
 
@@ -1483,7 +1495,7 @@ void SetToolBar() {
       MinSides = std::min(MinSides, 3);
       MaxSides = std::max(MaxSides, 5);
       ImGui::InputDouble("Max Error (wrt BB)", &maxErrRatio);
-      maxErrRatio = std::max(maxErrRatio, 0.05);
+      maxErrRatio = std::max(maxErrRatio, 0.01);
       maxErrRatio = std::min(maxErrRatio, 1.0);
       ImGui::Checkbox("Tenso Condition", &tenso_condition);
       if (tenso_condition) {
@@ -1611,11 +1623,17 @@ void SetToolBar() {
                        &DParam.devel_maxAllowed_DistanceFromPosition, 0.0, 0.0,
                        "%.3f");
 
-    if (has_tenso)
-      if (ImGui::Button("Make Developable")) {
-        MakeDevelopable();
-        InitAnchMesh();
-      }
+    if (has_tenso){
+        if (ImGui::Button("Make dev only map")) {
+            MakeDevelopableOnlyMap();
+            InitAnchMesh();
+        }
+        if (ImGui::Button("Make Developable")) {
+            MakeDevelopable();
+            InitAnchMesh();
+        }
+    }
+
   }
 
   ImGui::Separator();
