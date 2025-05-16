@@ -180,7 +180,7 @@ double maxConnections = 5;
 double connectionPenalty = 0.5;
 double maxHeight = 50;
 double maxForcePerRope = 2;
-double maxErrRatio = 0.05;//0.1;
+double maxErrRatio = 0.05; // 0.1;
 // // remeshing for Multi Res
 // Geo::TriRemParam<ScalarType> RemP;
 
@@ -1208,18 +1208,19 @@ void GetFixedVert(std::vector<int> &FixedV) {
                           BoundaryVerts.end(), std::back_inserter(FixedV));
   }
 }
-bool MakeDevelopableOnlyMap(){
-    bool HasP = (MembraneSolver<ScalarType>::SolveDevelopableOnlyMap(DParam, MOut));
-    Geo::OutlinePacker<ScalarType> OPack;
-    OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
-               TriMeshBoxUV.Diag() / 100);
+bool MakeDevelopableOnlyMap() {
+  bool HasP =
+      (MembraneSolver<ScalarType>::SolveDevelopableOnlyMap(DParam, MOut));
+  Geo::OutlinePacker<ScalarType> OPack;
+  OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
+             TriMeshBoxUV.Diag() / 100);
 
-    Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
-                        NextESplit);
+  Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
+                      NextESplit);
 
-    HasUVMapping = HasP;
-    TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
-return true;
+  HasUVMapping = HasP;
+  TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
+  return true;
 }
 bool MakeDevelopable() {
   bool HasP = (MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut));
@@ -1344,6 +1345,8 @@ void SetToolBar() {
   ImGui::Checkbox("Make Develop In Deco", &TCond.make_developable);
 
   if (ImGui::Button("Batch Process")) {
+    VertPos=VertPos0;
+    ComputeNormals(VertPos, Connectivity, FaceNormals,VertNormals);
     // SPLIT IF NEEDED
     if (UseSymmetry)
       SplitMeshPlane();
@@ -1550,7 +1553,12 @@ void SetToolBar() {
       }
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
+        if (!tenso_condition) {
+          MOut.SolvedPos = VertPos;
+        }
+
         assert(MOut.SolvedPos.size() == VertPos.size());
+        
         if (tenso_condition) {
           showSolved = true;
           has_tenso = true;
@@ -1623,17 +1631,16 @@ void SetToolBar() {
                        &DParam.devel_maxAllowed_DistanceFromPosition, 0.0, 0.0,
                        "%.3f");
 
-    if (has_tenso){
-        if (ImGui::Button("Make dev only map")) {
-            MakeDevelopableOnlyMap();
-            InitAnchMesh();
-        }
-        if (ImGui::Button("Make Developable")) {
-            MakeDevelopable();
-            InitAnchMesh();
-        }
+    if (has_tenso) {
+      if (ImGui::Button("Make dev only map")) {
+        MakeDevelopableOnlyMap();
+        InitAnchMesh();
+      }
+      if (ImGui::Button("Make Developable")) {
+        MakeDevelopable();
+        InitAnchMesh();
+      }
     }
-
   }
 
   ImGui::Separator();
