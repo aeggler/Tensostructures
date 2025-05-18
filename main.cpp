@@ -60,6 +60,7 @@
 #include <mesh_create.h>
 #include <mesh_subdivide.h>
 #include <outline_packer.h>
+#include <surface_cluster/face_cluster.h>
 #include <tangent_space_smooth.h>
 #include <triangular_remesh.h>
 
@@ -313,6 +314,129 @@ void InitAnchMesh() {
   }
 
   ComputeNormals(AnchorPos, AnchorFaces, FaceNormalsAnchor, VertNormalsAnchor);
+}
+
+ScalarType TargetL = -1;
+
+void UpdateSeamLenght() {
+  TargetL = 0;
+  for (size_t i = 0; i < Boundary.size(); i++) {
+    int IndexV0 = Boundary[i].first;
+    int IndexV1 = Boundary[i].second;
+    TargetL += (VertPos[IndexV0] - VertPos[IndexV1]).Norm();
+  }
+}
+
+ScalarType AvgH = -1;
+ScalarType MaxH = -1;
+
+void UpdateHousdorff() {
+  Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+                                   Connectivity, AvgH, MaxH);
+  AvgH /= MeshBox.Diag();
+  MaxH /= MeshBox.Diag();
+  AvgH *= 100;
+  MaxH *= 100;
+}
+
+bool MakeDevelopable() {
+  bool HasP = (MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut));
+
+  Geo::OutlinePacker<ScalarType> OPack;
+  OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
+             TriMeshBoxUV.Diag() / 100);
+
+  Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
+                      NextESplit);
+
+  HasUVMapping = HasP;
+  TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
+}
+
+void VSACluster() {
+  VertPos = VertPos0;
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+  std::vector<std::vector<int>> ClusterFaces;
+  Geo::FindVSAClusters<ScalarType>(VertPos, Connectivity, ClusterFaces, -1, -1,
+                                   TargetL);
+
+  Geo::ClusterOperations<ScalarType>::GetBorderCluster(ClusterFaces,
+                                                       Connectivity, Boundary);
+  Geo::ClusterOperations<ScalarType>::FindCorners(VertPos, Connectivity,
+                                                  ClusterFaces, BoundaryVerts);
+
+  bool OldQconstr = MParam.useQuadConstr;
+  if (second_step_quadr_constr)
+    MParam.useQuadConstr = true;
+
+  bool fixVert = false;
+  MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
+                                         BoundaryVerts, MParam, MOut, fixVert);
+
+  MParam.useQuadConstr = OldQconstr;
+  // THEN FIND THE DEVELOPABLE
+  MakeDevelopable();
+
+  // FINAL UPDATE AND SHOW
+  ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                 VertNormalsSolved);
+
+  showSolved = true;
+  has_tenso = true;
+  showCross = false;
+  showSing = false;
+  has_patch=true;
+
+  InitAnchMesh();
+
+  UpdateFaceColor();
+
+  UpdateSeamLenght();
+
+  UpdateHousdorff();
+}
+
+void VoronoiCluster() {
+  VertPos = VertPos0;
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+  std::vector<std::vector<int>> ClusterFaces;
+  Geo::FindVoronoiClusters<ScalarType>(VertPos, Connectivity, ClusterFaces, -1,
+                                       -1, TargetL);
+
+  Geo::ClusterOperations<ScalarType>::GetBorderCluster(ClusterFaces,
+                                                       Connectivity, Boundary);
+  Geo::ClusterOperations<ScalarType>::FindCorners(VertPos, Connectivity,
+                                                  ClusterFaces, BoundaryVerts);
+
+  bool OldQconstr = MParam.useQuadConstr;
+  if (second_step_quadr_constr)
+    MParam.useQuadConstr = true;
+
+  bool fixVert = false;
+  MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
+                                         BoundaryVerts, MParam, MOut, fixVert);
+
+  MParam.useQuadConstr = OldQconstr;
+  // THEN FIND THE DEVELOPABLE
+  MakeDevelopable();
+
+  // FINAL UPDATE AND SHOW
+  ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                 VertNormalsSolved);
+
+  showSolved = true;
+  has_tenso = true;
+  showCross = false;
+  showSing = false;
+  has_patch=true;
+
+  InitAnchMesh();
+
+  UpdateFaceColor();
+
+  UpdateSeamLenght();
+
+  UpdateHousdorff();
 }
 
 void ReassembleMesh() {
@@ -1222,19 +1346,7 @@ bool MakeDevelopableOnlyMap() {
   TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
   return true;
 }
-bool MakeDevelopable() {
-  bool HasP = (MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut));
 
-  Geo::OutlinePacker<ScalarType> OPack;
-  OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
-             TriMeshBoxUV.Diag() / 100);
-
-  Geo::getFFAdjacency(MOut.AssembledPatches_Connectivity, NextFSplit,
-                      NextESplit);
-
-  HasUVMapping = HasP;
-  TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
-}
 // bool MakeDevelopable() {
 
 //   if (MOut.subV.rows() == 0) {
@@ -1326,6 +1438,16 @@ bool MakeDevelopable() {
 void SetToolBar() {
   ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
 
+  ImGui::Text("MaxErr: %.3f", MaxH); // shows: "Value: 3.142"
+  ImGui::SameLine();
+  ImGui::Text(" AvgErr: %.3f", AvgH);
+  ImGui::InputDouble("Seam L", &TargetL);
+  if (ImGui::Button("VSA Decomp"))
+    VSACluster();
+
+  if (ImGui::Button("Voronoi Decomp"))
+    VoronoiCluster();
+
   ImGui::Separator();
 
   bool OldUseSymmetry = UseSymmetry;
@@ -1345,8 +1467,11 @@ void SetToolBar() {
   ImGui::Checkbox("Make Develop In Deco", &TCond.make_developable);
 
   if (ImGui::Button("Batch Process")) {
-    VertPos=VertPos0;
-    ComputeNormals(VertPos, Connectivity, FaceNormals,VertNormals);
+    VertPos = VertPos0;
+    Connectivity=Connectivity0;
+    MOut.SolvedPos=VertPos;
+    ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+    Geo::getFFAdjacency(Connectivity, NextF, NextE);
     // SPLIT IF NEEDED
     if (UseSymmetry)
       SplitMeshPlane();
@@ -1398,6 +1523,10 @@ void SetToolBar() {
     InitAnchMesh();
 
     UpdateFaceColor();
+
+    UpdateSeamLenght();
+
+    UpdateHousdorff();
   }
 
   if ((UseSymmetry) && (!OldUseSymmetry))
@@ -1489,7 +1618,7 @@ void SetToolBar() {
 
   if (ImGui::CollapsingHeader("Decomposition")) {
 
-    if (has_cross_field) {
+    //if (has_cross_field) {
       ImGui::Checkbox("Single patch sing", &single_sing_cond);
       // ImGui::Checkbox("Match sing values", &match_sing_cond);
       ImGui::InputInt("Min Sides", &MinSides);
@@ -1550,7 +1679,7 @@ void SetToolBar() {
           // MinAlign.SmoothVal = val_s;
           //}
         }
-      }
+      //}
       if (ImGui::Button("Decomose")) {
         BatchDecompose();
         if (!tenso_condition) {
@@ -1558,7 +1687,7 @@ void SetToolBar() {
         }
 
         assert(MOut.SolvedPos.size() == VertPos.size());
-        
+
         if (tenso_condition) {
           showSolved = true;
           has_tenso = true;
