@@ -1452,7 +1452,9 @@ void SetToolBar() {
 
   bool OldUseSymmetry = UseSymmetry;
   ImGui::Checkbox("Use Symmetry", &UseSymmetry);
-
+  ImGui::Checkbox("Save Steps", &TCond.save_steps);
+  TCond.mirror=UseSymmetry;
+  
   ImGui::SliderFloat("Field Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
                      ImGuiSliderFlags_AlwaysClamp);
   SParam.GlobalSmoothVal = GlobalSmoothVal;

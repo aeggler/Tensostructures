@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <iostream>
+#include <string>
 #include <vector>
 
 #include "membrane_solver.h"
@@ -31,6 +32,8 @@ class TensostructuresCondition : public Geo::PatchCondition<ScalarType> {
 
 public:
   bool writeDebug;
+  int curr_step;
+  bool mirror;
 
   TensostructuresCondidionData<ScalarType> DData;
 
@@ -46,6 +49,7 @@ public:
   bool match_sing_cond;
   bool single_sing_cond;
   bool make_developable;
+  bool save_steps;
   int MinSides;
   int MaxSides;
 
@@ -54,6 +58,57 @@ public:
   typename MembraneSolver<ScalarType>::MembraneOutput MOutOld;
 
   //std::vector<Geo::Point3<ScalarType>> SolvedPos3DOld;
+
+  void SaveDecompMesh(const Geo::PatchManaging<ScalarType> &PatchM)
+  {
+    curr_step++;
+    std::vector<Geo::Point3<ScalarType>> VertPosSave;
+    std::vector<std::vector<int>> FacesSave;
+    PatchM.ComposeMeshFromPatches(VertPosSave, FacesSave);
+
+    Geo::Plane3<ScalarType> SymmetryPlane;
+    Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
+    Geo::Point3<ScalarType> Dir(1, 0, 0);
+    SymmetryPlane.Init(Center, Dir);
+
+    std::set<int> MiddleV;
+    if (mirror)
+    MirrorMesh<ScalarType>(VertPosSave, FacesSave, SymmetryPlane, MiddleV);
+
+    std::string FileName=std::string("./target_") + 
+                             std::to_string(curr_step)+
+                             std::string(".obj");
+    WriteOBJ(FileName.c_str(),VertPosSave, FacesSave);
+  }
+
+  void SaveMembraneMesh(const Geo::PatchManaging<ScalarType> &PatchM)
+  {
+    
+    std::vector<Geo::Point3<ScalarType>> VertPosMembSave;
+    std::vector<std::vector<int>> FacesMembSave;
+    if (MOut.Patches3D.size()==0)return;
+    for (size_t i=0;i<MOut.Patches3D.size();i++)
+    {
+      AppendMesh<ScalarType>(VertPosMembSave,FacesMembSave,
+                             MOut.Patches3D[i],
+                             MOut.PatchesConnectivity[i]);
+    }
+
+    Geo::Plane3<ScalarType> SymmetryPlane;
+    Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
+    Geo::Point3<ScalarType> Dir(1, 0, 0);
+    SymmetryPlane.Init(Center, Dir);
+
+    std::set<int> MiddleV;
+    if (mirror)
+    MirrorMesh<ScalarType>(VertPosMembSave, FacesMembSave, SymmetryPlane, MiddleV);
+
+    std::string FileName=std::string("./membrane_") + 
+              std::to_string(curr_step)+
+              std::string(".obj");
+
+    WriteOBJ(FileName.c_str(),VertPosMembSave,FacesMembSave);
+  }
 
   virtual void SaveStatus() override {
     DDataOld = DData;
@@ -167,7 +222,9 @@ public:
       InSolvable &= SolvablePatch(PatchM, i);
     }
 
-  
+    if (save_steps)
+      SaveDecompMesh(PatchM);
+
     if (!InSolvable)
       return false;
 
@@ -221,6 +278,8 @@ public:
 
     // if (writeDebug)
     //   std::cout << "DONE" << std::endl;
+    if (save_steps)
+      SaveMembraneMesh(PatchM);
     return true;
   }
 
@@ -305,6 +364,9 @@ public:
     //     std::vector<ScalarType>(Faces.size(), MaxErr * 2);
 
     writeDebug = false;
+    mirror =false;
+    curr_step=0;
+    save_steps=false;
   }
 };
 
