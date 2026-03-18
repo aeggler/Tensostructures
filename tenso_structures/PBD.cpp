@@ -445,11 +445,18 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
     MatrixXd mappedEdgeLengths;
     igl::edge_lengths(VpatchIMapped, FpatchI, mappedEdgeLengths);
     double avgMapped = mappedEdgeLengths.sum() / (mappedEdgeLengths.rows() * 3);
+    if (!worked || !std::isfinite(avgMapped) || avgMapped < 1e-10) {
+      std::cerr << "LSCM produced degenerate mapping for patch " << i << "! Falling back to 3D edge lengths." << std::endl;
+      igl::edge_lengths(VpatchI, FpatchI, edgeLengths2D);
+      patch2DVertices[i] = VpatchI.leftCols(2);
+      return;
+    }
+    cout << "lscm ok, avgMapped=" << avgMapped << endl;
+    // rescale the guess to the 3D size of the patch (as before the
+    // stabilisation: the pinned LSCM has arbitrary scale)
     double scale = avgOrig / avgMapped;
     VpatchIMapped *= scale;
     cout << "changed scale to " << scale << endl;
-    MatrixXd VpatchIMapped2D = MatrixXd::Zero(VpatchIMapped.rows(), 3);
-    VpatchIMapped2D.block(0, 0, VpatchIMapped.rows(), 2) = VpatchIMapped;
 
   } else {
     VpatchIMapped = patch2DVertices[i];
@@ -498,6 +505,7 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
     std::cerr << "ARAP failed!" << std::endl;
     // (edgeLengths2D must be filled anyway: the 2D lengths are the 3D ones)
     igl::edge_lengths(VpatchI, FpatchI, edgeLengths2D);
+    patch2DVertices[i] = VpatchI.leftCols(2);
     return;
   }
   // update the saved guess

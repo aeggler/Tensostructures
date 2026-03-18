@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.10)
 project(tenso_structures)
 
 # Set the C++ standard to C++17
@@ -11,17 +11,17 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -flto" )
-add_definitions(-DSAVE_STATUS_REMOVE)
 
-set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
+#set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
+set(IMGUI_DIR "/Users/aeggler/imgui/" CACHE INTERNAL "")
 set(TRACEFIELD_DIR = "../TracingFieldLib/include" CACHE INTERNAL "")
 set(GLDRAW_DIR = "../TracingFieldLib/include/GLFunctions/" CACHE INTERNAL "")
 set(EIGENPATH  = "../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
 
 
-set(SANITIZE_FLAGS "-fsanitize=address -fsanitize=undefined")
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${SANITIZE_FLAGS} -g -O1")
-set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} ${SANITIZE_FLAGS}")
+#set(SANITIZE_FLAGS "-fsanitize=address -fsanitize=undefined")
+#set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${SANITIZE_FLAGS} -g -O1")
+#set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} ${SANITIZE_FLAGS}")
 
 set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 
@@ -30,10 +30,11 @@ include_directories(${IMGUI_DIR})
 include_directories(${IMGUI_DIR}/backends)
 include_directories(/opt/homebrew/include)
 include_directories(${EIGENPATH})
-
-set(GUROBI_PATH  = "/Library/gurobi951/macos_universal2/" CACHE INTERNAL "")
+#/Library//macos_universal2/include
+set(GUROBI_PATH  = "/Library/gurobi1200/macos_universal2/" CACHE INTERNAL "")
 set(GUROBI_COMPILER     = gurobi_c++)
-set(GUROBI_LIB          = gurobi95)
+set(GUROBI_LIB          = gurobi120)
+#set(GUROBI_LIB          = gurobi95)
 set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 
 include_directories(${GUROBI_PATH})
@@ -49,36 +50,36 @@ include_directories(${IGLLIB})
 find_library(GLEW_LIB NAMES GLEW glew PATHS /opt/homebrew/lib /usr/local/lib)
 find_path(GLEW_INCLUDE_DIR GL/glew.h PATHS /opt/homebrew/include /usr/local/include)
 if(NOT GLEW_LIB OR NOT GLEW_INCLUDE_DIR)
-  message(FATAL_ERROR "GLEW not found")
+    message(FATAL_ERROR "GLEW not found")
 endif()
 
 add_executable(${PROJECT_NAME} main.cpp
-               ${CMAKE_CURRENT_SOURCE_DIR}/tenso_structures/adjacency.cpp
-               ${CMAKE_CURRENT_SOURCE_DIR}/tenso_structures/PBD.cpp
-               ${CMAKE_CURRENT_SOURCE_DIR}/external/Clipper/clipper.cpp
-               ${IMGUI_DIR}/imgui.cpp
-               ${IMGUI_DIR}/imgui_demo.cpp
-               ${IMGUI_DIR}/imgui_draw.cpp
-               ${IMGUI_DIR}/imgui_tables.cpp
-               ${IMGUI_DIR}/imgui_widgets.cpp
-               ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
-               ${IMGUI_DIR}/backends/imgui_impl_opengl2.cpp
-               )
+        ${CMAKE_CURRENT_SOURCE_DIR}/tenso_structures/adjacency.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/tenso_structures/PBD.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/Clipper/clipper.cpp
+        ${IMGUI_DIR}/imgui.cpp
+        ${IMGUI_DIR}/imgui_demo.cpp
+        ${IMGUI_DIR}/imgui_draw.cpp
+        ${IMGUI_DIR}/imgui_tables.cpp
+        ${IMGUI_DIR}/imgui_widgets.cpp
+        ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
+        ${IMGUI_DIR}/backends/imgui_impl_opengl2.cpp
+)
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${GLEW_INCLUDE_DIR})
 
 
 target_link_libraries(${PROJECT_NAME}
-    ${GLEW_LIB} 
-    "-framework OpenGL"
-    "-framework Cocoa"
-    "-framework IOKit"
-    "-framework CoreVideo"
-    "-L/opt/homebrew/lib"
-    "-lglfw"
+        ${GLEW_LIB}
+        "-framework OpenGL"
+        "-framework Cocoa"
+        "-framework IOKit"
+        "-framework CoreVideo"
+        "-L/opt/homebrew/lib"
+        "-lglfw"
 )
 
 target_link_libraries(${PROJECT_NAME}
-"/Library/gurobi951/macos_universal2/lib/libgurobi_c++.a"
-"/Library/gurobi951/macos_universal2/lib/libgurobi95.dylib"
+        "/Library/gurobi1200/macos_universal2/lib/libgurobi_c++.a"
+        "/Library/gurobi1200/macos_universal2/lib/libgurobi120.dylib"
 )
