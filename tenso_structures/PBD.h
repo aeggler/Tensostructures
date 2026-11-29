@@ -66,6 +66,8 @@ private:
     std::vector<MatrixXi> patch2DFaces, patch3DFaces;
     std::unordered_set<int> globalBoundary;
     VectorXi globalBoundaryVector;
+    // boundary loops of the whole mesh (globalBoundaryVector is their concatenation)
+    std::vector<std::vector<int> > globalBoundaryLoops;
     bool solvedMapping = false;
 
     double timestep; // size of a timestep
@@ -212,6 +214,9 @@ cout<<"binary search and create the edge list"<<endl;
 
         }
 
+        globalBoundaryLoops = globB;
+        if (globB.size() > 1)
+            cout << "WARNING: " << globB.size() << " boundary loops in the developable mesh" << endl;
 cout<<"binary search boundary done"<<endl;
         vel = MatrixXd::Zero(numVert, 3);
         p = V;

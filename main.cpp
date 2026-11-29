@@ -54,6 +54,7 @@
 #include "tenso_structures/PBD.h"
 // #include "tenso_structures/fast_linear_tenso.h"
 #include "tenso_structures/membrane_solver.h"
+#include "tenso_structures/progress_log.h"
 
 #include "svg_exporter.h"
 #include <hausdorff.h>
@@ -63,6 +64,11 @@
 #include <surface_cluster/face_cluster.h>
 #include <tangent_space_smooth.h>
 #include <triangular_remesh.h>
+#include <mesh_patch_decomposition.h>
+#include <memory>
+#include <chrono>
+#include <mesh_symmetry.h>
+#include <reproject_mesh.h>
 
 GLFWwindow *window;
 std::string PathMesh;
@@ -87,8 +93,12 @@ bool loaded_features = false;
 // bool showCorners = false;
 bool showBoundaries = false;
 bool showSolved = false;
-bool ShowSymmPlane = false;
-bool UseSymmetry = false;
+// bool ShowSymmPlane = false;
+// (symmetry on by default: the plane shown)
+bool ShowSymmPlane = true;
+// bool UseSymmetry = false;
+// (symmetry on by default in the Batch Process)
+bool UseSymmetry = true;
 
 typedef double ScalarType;
 ScalarType AvEdge = 0;
@@ -142,6 +152,10 @@ float GlobalSmoothVal = (float)SParam.GlobalSmoothVal;
 
 std::vector<std::pair<int, int>> Features;
 std::vector<int> Corners;
+// features and corners of the input mesh (restored with VertPos0: the
+// symmetry cut and the decomposition change them)
+std::vector<std::pair<int, int>> Features0;
+std::vector<int> Corners0;
 
 std::vector<std::pair<int, int>> Boundary;
 std::vector<int> BoundaryVerts;
@@ -165,22 +179,114 @@ MembraneSolver<ScalarType>::DevelParam DParam;
 //  std::vector<Geo::Point3<ScalarType>> SolvedPos;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsSolved;
 std::vector<Geo::Point3<ScalarType>> VertNormalsSolved;
-// tracing graph
-Geo::TracingGraph<ScalarType> TGraph(Geo::GT_CrossField);
+// // tracing graph
+// Geo::TracingGraph<ScalarType> TGraph(Geo::GT_CrossField);
 
-Geo::CrossPathSampling<ScalarType> PathSampl(VertPos, Connectivity, TGraph,
-                                             VertCurv, SingIndex, SingValue);
+// Geo::CrossPathSampling<ScalarType> PathSampl(VertPos, Connectivity, TGraph,
+//                                              VertCurv, SingIndex, SingValue);
 
-Geo::PatchManaging<ScalarType> PatchM(VertPos, Connectivity, VertCurv, TGraph,
-                                      PathSampl.SelectedPaths);
+// Geo::PatchManaging<ScalarType> PatchM(VertPos, Connectivity, VertCurv, TGraph,
+//                                       PathSampl.SelectedPaths);
 
-Geo::PatchDecomposer<ScalarType> PDeco(PatchM, PathSampl, VertCurv, FaceCurv);
+// Geo::PatchDecomposer<ScalarType> PDeco(PatchM, PathSampl, VertCurv, FaceCurv);
+
+// graph, sampler, patch manager and decomposer are now owned by
+// MeshPatchDecomposition (which also preprocesses the mesh for tracing).
+// A new object is created at each decomposition, so nothing is left from the
+// previous run
+std::unique_ptr<MeshPatchDecomposition<ScalarType>> MDeco;
+
+// // the original pipeline (the old global objects, now created at each
+// // decomposition: nothing left from the previous run)
+// struct LegacyDecomposition {
+//   Geo::TracingGraph<ScalarType> TGraph;
+//   Geo::CrossPathSampling<ScalarType> PathSampl;
+//   Geo::PatchManaging<ScalarType> PatchM;
+//   Geo::PatchDecomposer<ScalarType> PDeco;
+//   // the built-in conditions (the original never deleted them)
+//   std::vector<std::unique_ptr<Geo::PatchCondition<ScalarType>>> Conditions;
+//   LegacyDecomposition()
+//       : TGraph(Geo::GT_CrossField),
+//         PathSampl(VertPos, Connectivity, TGraph, VertCurv, SingIndex,
+//                   SingValue),
+//         PatchM(VertPos, Connectivity, VertCurv, TGraph,
+//                PathSampl.SelectedPaths),
+//         PDeco(PatchM, PathSampl, VertCurv, FaceCurv) {}
+//   void AddOwned(Geo::PatchCondition<ScalarType> *C) {
+//     Conditions.emplace_back(C);
+//     PDeco.AddCondition(C);
+//   }
+// };
+// std::unique_ptr<LegacyDecomposition> LDeco;
+
+// the decomposer of the last decomposition (to save its layout)
+Geo::PatchDecomposer<ScalarType> *CurrentDecomposer() {
+  if (MDeco)
+    return &MDeco->Decomposer();
+  // if (LDeco)
+  //   return &LDeco->PDeco;
+  return nullptr;
+}
+
+// SYMMETRY: the mesh is the half on the positive side of the plane (after
+// SplitMeshPlane, before ReassembleMesh)
+bool mesh_is_half = false;
+// the decomposition was done on the half: its layout, the half mesh and its
+// field are saved together (the layout refers to the half)
+bool has_half_layout = false;
+std::vector<Geo::Point3<ScalarType>> HalfVertPos;
+std::vector<std::vector<int>> HalfConnectivity;
+std::vector<Field::CrossF<ScalarType>> HalfVertCurv, HalfFaceCurv;
+
+// TENSO CONDITION: singularity matching (off, as before) and distortion of the
+// developable as part of the condition (threshold per face)
+bool tenso_match_sing_cond = false;
+// bool tenso_check_distortion = true;
+// (off by default: as the original)
+bool tenso_check_distortion = false;
+// options of the decomposition (Tools window), defaults as before
+// int deco_num_samples = 1000;
+int deco_num_samples = 6000;
+int deco_dyn_smooth_steps = 10;
+bool deco_relax_paths = false;
+bool deco_split_removal = false;
+int deco_final_smooth_passes = 0;
+double tenso_max_distortion = 0.1;
+// the vertices moved by the smoothing of the decomposition projected back on
+// the input surface
+// bool reproject_after_decomposition = true;
+// (off by default: as the original)
+// bool reproject_after_decomposition = false;
+// (always on now)
+
+// CHANGES AFTER THE PORT (were options, now always on):
+// - decomposition by MeshPatchDecomposition (preprocessing of the mesh,
+//   final smoothing of the paths) instead of the original pipeline
+// - symmetry cut as the quadrangulator (MeshSymmetry, snap on the plane)
+//   instead of the original split + tangent smoothing
+// - the vertices moved by the decomposition projected back on the input
+// - tenso condition: no patch correct while the layout is not solvable
+// bool use_mesh_patch_decomposition = false;
+// bool quad_symmetry_cut = false;
+// bool tenso_strict_global_check = false;
 
 double MaxPoles = 5;
 double maxConnections = 5;
 double connectionPenalty = 0.5;
-double maxHeight = 50;
+// double maxHeight = 50;
+// (now relative to the height of the tent: 1 = its highest point)
+double maxHeight = 1.25;
 double maxForcePerRope = 2;
+// stop of the rope optimization: gap reached, or stalled below a gap
+double ropesStopGap = 0.25;
+double ropesStallGap = 0.30;
+double ropesStallTime = 30;
+// a pole in the middle of the bbox (under the tent); ropes from the pole top
+// down to the anchors
+bool ropesCentralPole = false;
+bool ropesFromAbove = true;
+// symmetric ropes (with the symmetry: computed on the half, mirrored)
+bool ropesSymmetric = true;
 double maxErrRatio = 0.05; // 0.1;
 // // remeshing for Multi Res
 // Geo::TriRemParam<ScalarType> RemP;
@@ -254,8 +360,11 @@ void UpdateFaceColor() {
 
   if (DrawColorMode == 1) {
     std::vector<ScalarType> VertDist0;
-    Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
-                                     Connectivity, VertDist0);
+    // Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
+    //                                  Connectivity, VertDist0);
+    // (against the input mesh: VertPos can be refined / smoothed)
+    Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos0,
+                                     Connectivity0, VertDist0);
 
     std::vector<ScalarType> VertDist1;
     Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
@@ -285,14 +394,35 @@ void InitSymmetryPlane() {
 }
 
 void SplitMeshPlane() {
-  RefineMesh<ScalarType>::SplitMeshWithPlane(VertPos, Connectivity,
-                                             SymmetryPlane);
+  // RefineMesh<ScalarType>::SplitMeshWithPlane(VertPos, Connectivity,
+  //                                            SymmetryPlane);
 
-  RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity, SymmetryPlane);
-  // smooth on tangent space to solve bad triangulation close to middle line
-  Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
-  UVP.fixBorder = true;
-  Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
+  // RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity, SymmetryPlane);
+  // (as the quadrangulator, SketchSymmetry::CutHalf: the vertices closer than
+  // a tenth of the average edge snapped on the plane, keeping the mesh
+  // manifold, then cut, the positive half kept with its features)
+  // (optional: on snail it leaves a degenerate face and a non manifold
+  // vertex where a vertex is exactly on the plane)
+  // if (quad_symmetry_cut) {
+  {
+    std::vector<int> CutCorners = Corners;
+    ScalarType Tolerance = AvgEdgeLen(VertPos, Connectivity) * (ScalarType)0.1;
+    Geo::MeshSymmetry<ScalarType>::CutMeshWithSymmetryPlane(
+        VertPos, Connectivity, Features, CutCorners, SymmetryPlane, Tolerance);
+    Corners = CutCorners;
+  }
+  // } else {
+  //   // the original
+  //   RefineMesh<ScalarType>::SplitMeshWithPlane(VertPos, Connectivity,
+  //                                              SymmetryPlane);
+  //   RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity,
+  //                                         SymmetryPlane);
+  //   // smooth on tangent space to solve bad triangulation close to middle line
+  //   Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
+  //   UVP.fixBorder = true;
+  //   Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
+  // }
+  mesh_is_half = true;
   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
   Geo::getFFAdjacency(Connectivity, NextF, NextE);
 }
@@ -331,7 +461,10 @@ ScalarType AvgH = -1;
 ScalarType MaxH = -1;
 
 void UpdateHousdorff() {
-  Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+  // Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+  //                                  Connectivity, AvgH, MaxH);
+  // (from the input mesh: VertPos can be refined / smoothed)
+  Geo::OneWayHausdorff<ScalarType>(VertPos0, Connectivity0, MOut.SolvedPos,
                                    Connectivity, AvgH, MaxH);
   AvgH /= MeshBox.Diag();
   MaxH /= MeshBox.Diag();
@@ -341,7 +474,15 @@ void UpdateHousdorff() {
 
 bool MakeDevelopable() {
   bool HasP = (MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut));
+  // nothing to pack without a simulation (the old layout would be shown)
+  if (!HasP) {
+    HasUVMapping = false;
+    return false;
+  }
 
+  // the box was used for the packing border before being initialized
+  // (empty box on the first call, the previous layout afterwards)
+  TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
   Geo::OutlinePacker<ScalarType> OPack;
   OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
              TriMeshBoxUV.Diag() / 100);
@@ -351,10 +492,23 @@ bool MakeDevelopable() {
 
   HasUVMapping = HasP;
   TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
+  // missing return (undefined behaviour with -O3)
+  return HasP;
 }
 
 void VSACluster() {
+  // (no layout of the decomposer for this decomposition)
+  MDeco.reset();
+  // LDeco.reset();
+  has_half_layout = false;
+  mesh_is_half = false;
   VertPos = VertPos0;
+  // the connectivity must be restored too (it changes after a symmetry split
+  // or after the refinement done by the decomposition)
+  Connectivity = Connectivity0;
+  Features = Features0;
+  Corners = Corners0;
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
   std::vector<std::vector<int>> ClusterFaces;
   Geo::FindVSAClusters<ScalarType>(VertPos, Connectivity, ClusterFaces, -1, -1,
@@ -397,7 +551,18 @@ void VSACluster() {
 }
 
 void VoronoiCluster() {
+  // (no layout of the decomposer for this decomposition)
+  MDeco.reset();
+  // LDeco.reset();
+  has_half_layout = false;
+  mesh_is_half = false;
   VertPos = VertPos0;
+  // the connectivity must be restored too (it changes after a symmetry split
+  // or after the refinement done by the decomposition)
+  Connectivity = Connectivity0;
+  Features = Features0;
+  Corners = Corners0;
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
   std::vector<std::vector<int>> ClusterFaces;
   Geo::FindVoronoiClusters<ScalarType>(VertPos, Connectivity, ClusterFaces, -1,
@@ -454,14 +619,33 @@ void ReassembleMesh() {
   std::vector<std::pair<int, int>> BoundaryMirr = Boundary;
   std::vector<int> BoundaryVertsMirr = BoundaryVerts;
   std::vector<int> MirrorFixedTenso = MOut.FixedTenso;
+  // the features too (before they kept the indices of the half)
+  std::vector<std::pair<int, int>> FeaturesMirr = Features;
+  for (size_t i = 0; i < FeaturesMirr.size(); i++) {
+    FeaturesMirr[i].first += NumV0;
+    FeaturesMirr[i].second += NumV0;
+  }
+  Features.insert(Features.end(), FeaturesMirr.begin(), FeaturesMirr.end());
+  std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>>
+      FeaturePos;
+  for (size_t i = 0; i < Features.size(); i++) {
+    Geo::Point3<ScalarType> P0 = VertPos[Features[i].first];
+    Geo::Point3<ScalarType> P1 = VertPos[Features[i].second];
+    FeaturePos.insert(std::make_pair(std::min(P0, P1), std::max(P0, P1)));
+  }
+  Features.clear();
 
   for (size_t i = 0; i < BoundaryMirr.size(); i++) {
     BoundaryMirr[i].first += NumV0;
     BoundaryMirr[i].second += NumV0;
   }
 
-  for (size_t i = 0; i < BoundaryVerts.size(); i++)
-    BoundaryVerts[i] += NumV0;
+  // for (size_t i = 0; i < BoundaryVerts.size(); i++)
+  //   BoundaryVerts[i] += NumV0;
+  // (the mirrored copy is the one to shift, the result was the same set only
+  // by chance)
+  for (size_t i = 0; i < BoundaryVertsMirr.size(); i++)
+    BoundaryVertsMirr[i] += NumV0;
 
   for (size_t i = 0; i < MirrorFixedTenso.size(); i++)
     MirrorFixedTenso[i] += NumV0;
@@ -499,7 +683,29 @@ void ReassembleMesh() {
   MOut.FixedTenso.clear();
 
   // then save their position
+  // (VertPos and SolvedPos mirrored with the same indices)
+  std::vector<Geo::Point3<ScalarType>> MirroredPos = VertPos;
+  std::vector<Geo::Point3<ScalarType>> MirroredSolved = MOut.SolvedPos;
   RemoveDuplicatedVert(VertPos, Connectivity);
+
+  // the solved positions with the indices of the merged mesh (before they
+  // kept the indices of the mirrored mesh, inconsistent with Connectivity)
+  if (MirroredSolved.size() == MirroredPos.size()) {
+    std::map<Geo::Point3<ScalarType>, int> PosIdx;
+    for (size_t i = 0; i < VertPos.size(); i++)
+      PosIdx[VertPos[i]] = (int)i;
+    MOut.SolvedPos = VertPos;
+    std::vector<bool> Assigned(VertPos.size(), false);
+    for (size_t i = 0; i < MirroredPos.size(); i++) {
+      int NewIdx = PosIdx[MirroredPos[i]];
+      if (Assigned[NewIdx])
+        continue;
+      MOut.SolvedPos[NewIdx] = MirroredSolved[i];
+      Assigned[NewIdx] = true;
+    }
+  } else
+    MOut.SolvedPos = VertPos;
+  mesh_is_half = false;
 
   for (size_t i = 0; i < Connectivity.size(); i++)
     for (size_t j = 0; j < 3; j++) {
@@ -512,6 +718,9 @@ void ReassembleMesh() {
 
       if (BoundaryPos.count(Key) > 0)
         Boundary.push_back(std::pair<int, int>(std::min(IndexV0, IndexV1),
+                                               std::max(IndexV0, IndexV1)));
+      if (FeaturePos.count(Key) > 0)
+        Features.push_back(std::pair<int, int>(std::min(IndexV0, IndexV1),
                                                std::max(IndexV0, IndexV1)));
       if (BoundaryVertPos.count(P0) > 0)
         BoundaryVerts.push_back(IndexV0);
@@ -526,6 +735,9 @@ void ReassembleMesh() {
 
   std::sort(Boundary.begin(), Boundary.end());
   Boundary.erase(std::unique(Boundary.begin(), Boundary.end()), Boundary.end());
+
+  std::sort(Features.begin(), Features.end());
+  Features.erase(std::unique(Features.begin(), Features.end()), Features.end());
 
   std::sort(BoundaryVerts.begin(), BoundaryVerts.end());
   BoundaryVerts.erase(std::unique(BoundaryVerts.begin(), BoundaryVerts.end()),
@@ -657,15 +869,20 @@ void SaveStats() {
   fout << "Used Max Error (perc of BBDiag):" << maxErrRatio * 100 << "\n";
 
   ScalarType AvgDist0, MaxDist0;
-  Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
-                                   Connectivity, AvgDist0, MaxDist0);
+  // Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos,
+  //                                  Connectivity, AvgDist0, MaxDist0);
+  // (against the input mesh)
+  Geo::OneWayHausdorff<ScalarType>(MOut.SolvedPos, Connectivity, VertPos0,
+                                   Connectivity0, AvgDist0, MaxDist0);
   AvgDist0 /= MeshBox.Diag();
   MaxDist0 /= MeshBox.Diag();
   AvgDist0 *= 100;
   MaxDist0 *= 100;
 
   ScalarType AvgDist1, MaxDist1;
-  Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+  // Geo::OneWayHausdorff<ScalarType>(VertPos, Connectivity, MOut.SolvedPos,
+  //                                  Connectivity, AvgDist1, MaxDist1);
+  Geo::OneWayHausdorff<ScalarType>(VertPos0, Connectivity0, MOut.SolvedPos,
                                    Connectivity, AvgDist1, MaxDist1);
   AvgDist1 /= MeshBox.Diag();
   MaxDist1 /= MeshBox.Diag();
@@ -676,6 +893,12 @@ void SaveStats() {
        << " Max:" << MaxDist0 << "\n";
   fout << "Dist Target - Tenso  (perc of BBDiag) AVG:" << AvgDist1
        << " Max:" << MaxDist1 << "\n";
+
+  // (no distortion if the developable has not been computed)
+  if (MOut.FaceDistortion.size() == 0) {
+    fout.close();
+    return;
+  }
 
   ScalarType MaxDist =
       *std::max_element(MOut.FaceDistortion.begin(), MOut.FaceDistortion.end());
@@ -710,7 +933,42 @@ void SavePatch() {
   std::string PathPatch =
       folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathPatch += std::string("_target.patch");
-  PDeco.SavePatchesLayout(PathPatch);
+  // PDeco.SavePatchesLayout(PathPatch);
+  // if (!MDeco)
+  //   return;
+  // MDeco->Decomposer().SavePatchesLayout(PathPatch);
+
+  // decomposition on the half: the layout refers to the half mesh, saved
+  // with it (and its field) as _target_half
+  Geo::PatchDecomposer<ScalarType> *Deco = CurrentDecomposer();
+  if (Deco && has_half_layout) {
+    std::string PathHalf =
+        folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
+    Deco->SavePatchesLayout(PathHalf + "_target_half.patch");
+    WriteOBJ(PathHalf + "_target_half.obj", HalfVertPos, HalfConnectivity);
+    WriteField(PathHalf + "_target_half.field", HalfVertCurv, HalfFaceCurv);
+  }
+
+  // the layout of the current mesh (corners and boundary edges, read by
+  // LoadPatch): with the decomposer on the same mesh its full layout,
+  // otherwise (VSA, Voronoi, loaded, mirrored) one patch with all the
+  // boundaries
+  if (Deco && !has_half_layout) {
+    Deco->SavePatchesLayout(PathPatch);
+    return;
+  }
+  std::ofstream fout(PathPatch.c_str());
+  if (!fout)
+    return;
+  fout << "#p1\np 0\n#l 1\nl 0\n";
+  fout << "#c " << BoundaryVerts.size() << "\n";
+  for (size_t i = 0; i < BoundaryVerts.size(); i++)
+    fout << "c " << BoundaryVerts[i] << "\n";
+  fout << "#s 1\ns 0\n";
+  fout << "#e " << Boundary.size() << "\n";
+  for (size_t i = 0; i < Boundary.size(); i++)
+    fout << "e " << Boundary[i].first << " " << Boundary[i].second << "\n";
+  fout.close();
 }
 
 void SaveField() {
@@ -718,6 +976,14 @@ void SaveField() {
   std::string PathField =
       folderProjectName + "/" + GetFilanameNoExtension(PathMesh);
   PathField += std::string("_target.field");
+  // (after the reassembly the field is the one of the half: saved with the
+  // half, see SavePatch)
+  if ((VertCurv.size() != VertPos.size()) ||
+      (FaceCurv.size() != Connectivity.size())) {
+    std::cout << "Field not saved: it is not defined on the target mesh"
+              << std::endl;
+    return;
+  }
   std::cout << "Saving Field on file " << PathField.c_str() << std::endl;
   bool Saved = WriteField(PathField, VertCurv, FaceCurv);
   if (!Saved) {
@@ -878,17 +1144,19 @@ float drift_penalty = 100.f;
 float maxAngle = 45.f;
 int diffuse_step = 1;
 
-void InitGraph() {
-  Geo::TragingGraphFunctions<ScalarType>::InitFromVertCrossField(
-      TGraph, VertPos, Connectivity, VertCurv, drift_penalty, maxAngle,
-      diffuse_step);
+// (the graph is now initialized by MeshPatchDecomposition::InitGraph, with
+// the same default values)
+// void InitGraph() {
+//   Geo::TragingGraphFunctions<ScalarType>::InitFromVertCrossField(
+//       TGraph, VertPos, Connectivity, VertCurv, drift_penalty, maxAngle,
+//       diffuse_step);
 
-  Geo::PathFunctions<ScalarType>::DisableNonDirectableConnections(TGraph);
+//   Geo::PathFunctions<ScalarType>::DisableNonDirectableConnections(TGraph);
 
-  // TGraph.DeSelectAll(0);
-  //  TGraph.SelectNoteType(Geo::ExitDomain, 0);
-  //  TGraph.SelectNoteType(Geo::TangentDomain, 0);
-}
+//   // TGraph.DeSelectAll(0);
+//   //  TGraph.SelectNoteType(Geo::ExitDomain, 0);
+//   //  TGraph.SelectNoteType(Geo::TangentDomain, 0);
+// }
 
 bool match_sing_cond = true;
 bool single_sing_cond = true;
@@ -897,93 +1165,339 @@ int MaxSides = 6;
 
 TensostructuresCondition TCond(VertPos, Connectivity, MParam, MOut, DParam);
 
-void InitConditions() {
+// void InitConditions() {
 
-  PDeco.ClearConditions();
+//   PDeco.ClearConditions();
 
-  if (!tenso_condition) {
-    // if (single_boundary_cond)
-    PDeco.AddCondition(new Geo::SingleBoundaryCondition<ScalarType>());
-    // if (disk_like_cond)
-    PDeco.AddCondition(new Geo::DiskLikeCondition<ScalarType>());
-    // if (self_connection_cond)
-    PDeco.AddCondition(new Geo::SelfConnectingPatchCondition<ScalarType>());
-    if (single_sing_cond)
-      PDeco.AddCondition(new Geo::SingleSingularityCondition<ScalarType>());
-    if (match_sing_cond)
-      PDeco.AddCondition(new Geo::MathchSingularityCondition<ScalarType>());
+//   if (!tenso_condition) {
+//     // if (single_boundary_cond)
+//     PDeco.AddCondition(new Geo::SingleBoundaryCondition<ScalarType>());
+//     // if (disk_like_cond)
+//     PDeco.AddCondition(new Geo::DiskLikeCondition<ScalarType>());
+//     // if (self_connection_cond)
+//     PDeco.AddCondition(new Geo::SelfConnectingPatchCondition<ScalarType>());
+//     if (single_sing_cond)
+//       PDeco.AddCondition(new Geo::SingleSingularityCondition<ScalarType>());
+//     if (match_sing_cond)
+//       PDeco.AddCondition(new Geo::MathchSingularityCondition<ScalarType>());
 
-    if ((MinSides > 0) || (MaxSides > 0)) {
-      PDeco.AddCondition(new Geo::NumSidesCondition<ScalarType>());
-    }
-  } else {
-    ScalarType MaxDistance = MeshBox.Diag() * maxErrRatio;
-    ScalarType MaxDistortion = 0.1;
-    TCond.single_sing_cond = single_sing_cond;
-    TCond.match_sing_cond = match_sing_cond;
-    TCond.MinSides = MinSides;
-    TCond.MaxSides = MaxSides;
-    TCond.Init(MaxDistance, MaxDistortion);
-    PDeco.AddCondition(&TCond);
-  }
-}
-
-void InitPatches() {
-  // initialize patches corners
-  // and all remaining data
-
-  PatchM.CheckConsistentData();
-  PatchM.Init();
-
-  PatchM.CheckConsistentData();
-
-  // then initialize the stopping conditions
-  InitConditions();
-  PatchM.CheckConsistentData();
-
-  // PDeco.InitBorderVertType();
-
-  // initialise the decomposer
-  PDeco.Init();
-  PatchM.CheckConsistentData();
-
-  // then check all patches and saved the unsolved ones
-  PatchM.CheckConsistentData();
-  PDeco.UpdateAllUnsolvedPatches();
-}
-
-// void UpdatePathFromDecomposer() {
-
-//   std::vector<Geo::Point3<ScalarType>> VertPosTest;
-//   std::vector<std::vector<int>> FacesTest;
-//   PatchM.ComposeMeshFromPatches(VertPosTest, FacesTest);
-//   EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest, _subF,
-//                                              _subV);
-//   // todo! Here we need the file with the submeshes for each patch !
-//   //  MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
+//     if ((MinSides > 0) || (MaxSides > 0)) {
+//       PDeco.AddCondition(new Geo::NumSidesCondition<ScalarType>());
+//     }
+//   } else {
+//     ScalarType MaxDistance = MeshBox.Diag() * maxErrRatio;
+//     ScalarType MaxDistortion = 0.1;
+//     TCond.single_sing_cond = single_sing_cond;
+//     TCond.match_sing_cond = match_sing_cond;
+//     TCond.MinSides = MinSides;
+//     TCond.MaxSides = MaxSides;
+//     TCond.Init(MaxDistance, MaxDistortion);
+//     PDeco.AddCondition(&TCond);
+//   }
 // }
 
+// void InitPatches() {
+//   // initialize patches corners
+//   // and all remaining data
+
+//   PatchM.CheckConsistentData();
+//   PatchM.Init();
+
+//   PatchM.CheckConsistentData();
+
+//   // then initialize the stopping conditions
+//   InitConditions();
+//   PatchM.CheckConsistentData();
+
+//   // PDeco.InitBorderVertType();
+
+//   // initialise the decomposer
+//   PDeco.Init();
+//   PatchM.CheckConsistentData();
+
+//   // then check all patches and saved the unsolved ones
+//   PatchM.CheckConsistentData();
+//   PDeco.UpdateAllUnsolvedPatches();
+// }
+
+// // void UpdatePathFromDecomposer() {
+
+// //   std::vector<Geo::Point3<ScalarType>> VertPosTest;
+// //   std::vector<std::vector<int>> FacesTest;
+// //   PatchM.ComposeMeshFromPatches(VertPosTest, FacesTest);
+// //   EigenInterface<ScalarType>::GetTriMeshData(VertPosTest, FacesTest, _subF,
+// //                                              _subV);
+// //   // todo! Here we need the file with the submeshes for each patch !
+// //   //  MinAlign.updateSeams(BoundaryVerts, Boundary, _subV, _subF);
+// // }
+
+// void BatchDecompose() {
+
+//   std::cout << "*** INIT GRAPHS *** " << std::endl;
+//   InitGraph();
+
+//   InitPatches();
+
+//   bool remove_batch = true;
+//   PDeco.add_only_where_needed = true;
+//   PDeco.stop_when_solved = true;
+//   PDeco.dynamic_smooth = true;
+//   PDeco.dynamics_smooth_steps = 10;
+//   PDeco.BatchDecompose(remove_batch);
+
+//   PatchM.WriteStats();
+//   PDeco.WriteStats();
+
+//   PatchM.GetAllSideGlobalEdges(Boundary);
+//   PatchM.GetAllCorners(BoundaryVerts);
+
+//   // UpdatePathFromDecomposer();
+//   showBoundaries = true;
+//   has_patch = true;
+// }
+
+void InitConditions() {
+  assert(MDeco);
+  // (no built-in condition with the tensostructure one, which already checks
+  // disk-like, single border, singularities and number of sides)
+  MDeco->single_boundary_cond = !tenso_condition;
+  MDeco->disk_like_cond = !tenso_condition;
+  MDeco->self_connection_cond = !tenso_condition;
+  MDeco->single_sing_cond = (!tenso_condition) && single_sing_cond;
+  MDeco->match_sing_cond = (!tenso_condition) && match_sing_cond;
+  // (before, NumSidesCondition was created with its default 3-6, ignoring
+  // the values set in the interface)
+  MDeco->MinSides = tenso_condition ? 0 : MinSides;
+  MDeco->MaxSides = tenso_condition ? 0 : MaxSides;
+  MDeco->CCAbility = -1;
+  MDeco->InitConditions();
+
+  if (!tenso_condition)
+    return;
+
+  ScalarType MaxDistance = MeshBox.Diag() * maxErrRatio;
+  ScalarType MaxDistortion = 0.1;
+  TCond.single_sing_cond = single_sing_cond;
+  // TCond.match_sing_cond = match_sing_cond;
+  // (it was not checked: own option, off by default)
+  TCond.match_sing_cond = tenso_match_sing_cond;
+  TCond.MinSides = MinSides;
+  TCond.MaxSides = MaxSides;
+  // TCond.Init(MaxDistance, MaxDistortion);
+  // MaxDistortion = tenso_max_distortion;
+  // (the same threshold of the developable simulation, Max Stretch, so the
+  // check is consistent with it)
+  MaxDistortion = DParam.devel_maxAllowed_Stretch;
+  TCond.check_distortion = tenso_check_distortion;
+  TCond.SymmPlane = SymmetryPlane;
+  TCond.Init(MaxDistance, MaxDistortion);
+  // remove the data of a previous decomposition
+  TCond.DData.Clear();
+  TCond.curr_step = 0;
+  TCond.ResetTiming();
+  // (no warm start from a previous decomposition)
+  MOut.WarmAnchorPos.clear();
+  MDeco->AddExtraCondition(&TCond);
+}
+
+// the decomposition refines the mesh (and moves the vertices when smoothing
+// the paths): update all the data defined on it
+void UpdateAfterDecomposition() {
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
+  AvEdge = AvgEdgeLen(VertPos, Connectivity);
+
+  SetVertCrossFromFace(VertPos, Connectivity, VertNormals, FaceCurv, VertCurv);
+  InitCrossFieldQualityAsAnisotropy<ScalarType>(VertCurv);
+  GetFaceSingularities(FaceCurv, VertPos, Connectivity, NextF, NextE, SingIndex,
+                       SingValue);
+
+  // membrane computed on the old mesh (or never computed)
+  if (MOut.SolvedPos.size() != VertPos.size())
+    MOut.SolvedPos = VertPos;
+
+  // distortion / UV computed on the old mesh
+  if (MOut.FaceDistortion.size() != Connectivity.size()) {
+    HasUVMapping = false;
+    ShowUV = false;
+    if (DrawColorMode == 2)
+      DrawColorMode = 0;
+  }
+  // (the face colors must have the new number of faces)
+  UpdateFaceColor();
+}
+
+// // THE ORIGINAL PIPELINE (as the commented InitGraph / InitConditions /
+// // InitPatches / BatchDecompose above, on the objects of LegacyDecomposition)
+// void InitConditionsLegacy() {
+//   LDeco->PDeco.ClearConditions();
+//   LDeco->Conditions.clear();
+//   if (!tenso_condition) {
+//     LDeco->AddOwned(new Geo::SingleBoundaryCondition<ScalarType>());
+//     LDeco->AddOwned(new Geo::DiskLikeCondition<ScalarType>());
+//     LDeco->AddOwned(new Geo::SelfConnectingPatchCondition<ScalarType>());
+//     if (single_sing_cond)
+//       LDeco->AddOwned(new Geo::SingleSingularityCondition<ScalarType>());
+//     if (match_sing_cond)
+//       LDeco->AddOwned(new Geo::MathchSingularityCondition<ScalarType>());
+//     // (before the default 3-6, ignoring the values of the interface)
+//     if ((MinSides > 0) || (MaxSides > 0))
+//       LDeco->AddOwned(
+//           new Geo::NumSidesCondition<ScalarType>(MinSides, MaxSides));
+//     return;
+//   }
+//   ScalarType MaxDistance = MeshBox.Diag() * maxErrRatio;
+//   ScalarType MaxDistortion = tenso_max_distortion;
+//   TCond.single_sing_cond = single_sing_cond;
+//   TCond.match_sing_cond = tenso_match_sing_cond;
+//   TCond.MinSides = MinSides;
+//   TCond.MaxSides = MaxSides;
+//   TCond.check_distortion = tenso_check_distortion;
+// //   TCond.SymmPlane = SymmetryPlane;
+//   TCond.Init(MaxDistance, MaxDistortion);
+//   TCond.DData.Clear();
+//   TCond.curr_step = 0;
+//   TCond.ResetTiming();
+//   // (no warm start from a previous decomposition)
+//   MOut.WarmAnchorPos.clear();
+//   LDeco->PDeco.AddCondition(&TCond);
+// }
+
+// void BatchDecomposeLegacy() {
+//   MDeco.reset();
+//   LDeco = std::make_unique<LegacyDecomposition>();
+//   // (before set on the global PatchM when the field was computed)
+//   LDeco->PatchM.SetSingularities(SingIndex, SingValue);
+
+//   std::cout << "*** INIT GRAPHS *** " << std::endl;
+//   Geo::TragingGraphFunctions<ScalarType>::InitFromVertCrossField(
+//       LDeco->TGraph, VertPos, Connectivity, VertCurv, drift_penalty, maxAngle,
+//       diffuse_step);
+//   Geo::PathFunctions<ScalarType>::DisableNonDirectableConnections(
+//       LDeco->TGraph);
+
+//   LDeco->PatchM.CheckConsistentData();
+//   LDeco->PatchM.Init();
+//   LDeco->PatchM.CheckConsistentData();
+//   InitConditionsLegacy();
+//   LDeco->PatchM.CheckConsistentData();
+//   LDeco->PDeco.Init();
+//   LDeco->PatchM.CheckConsistentData();
+//   LDeco->PDeco.UpdateAllUnsolvedPatches();
+
+//   bool remove_batch = true;
+//   LDeco->PDeco.add_only_where_needed = true;
+//   LDeco->PDeco.stop_when_solved = true;
+//   LDeco->PDeco.dynamic_smooth = true;
+//   LDeco->PDeco.dynamics_smooth_steps = 10;
+//   LDeco->PDeco.reproject_on_smooth = reproject_after_decomposition;
+//   LDeco->PDeco.BatchDecompose(remove_batch);
+
+//   LDeco->PatchM.WriteStats();
+//   LDeco->PDeco.WriteStats();
+
+//   LDeco->PatchM.GetAllSideGlobalEdges(Boundary);
+//   LDeco->PatchM.GetAllCorners(BoundaryVerts);
+
+//   has_half_layout = mesh_is_half;
+//   if (has_half_layout) {
+//     HalfVertPos = VertPos;
+//     HalfConnectivity = Connectivity;
+//     HalfVertCurv = VertCurv;
+//     HalfFaceCurv = FaceCurv;
+//   }
+//   showBoundaries = true;
+//   has_patch = true;
+// }
+
+// seconds from an arbitrary origin (timing of the Batch Process)
+double NowSec() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
 void BatchDecompose() {
+  double TimeDeco0 = NowSec();
+  struct PrintAtEnd {
+    double T0;
+    ~PrintAtEnd() {
+      std::cout << "TIMING decomposition: " << NowSec() - T0 << " s"
+                << std::endl;
+      if (tenso_condition)
+        TCond.PrintTiming();
+    }
+  } PrintTimeDeco{TimeDeco0};
+  if (!has_cross_field) {
+    std::cout << "No cross field: compute it before decomposing" << std::endl;
+    return;
+  }
 
-  std::cout << "*** INIT GRAPHS *** " << std::endl;
-  InitGraph();
+  // // the original pipeline (default)
+  // if (!use_mesh_patch_decomposition) {
+  //   BatchDecomposeLegacy();
+  //   return;
+  // }
+  // LDeco.reset();
 
-  InitPatches();
+  // the surface before the decomposition (the target of the reprojection)
+  std::vector<Geo::Point3<ScalarType>> SurfPos = VertPos;
+  std::vector<std::vector<int>> SurfFaces = Connectivity;
 
-  bool remove_batch = true;
-  PDeco.add_only_where_needed = true;
-  PDeco.stop_when_solved = true;
-  PDeco.dynamic_smooth = true;
-  PDeco.dynamics_smooth_steps = 10;
-  PDeco.BatchDecompose(remove_batch);
+  MDeco = std::make_unique<MeshPatchDecomposition<ScalarType>>(
+      VertPos, Connectivity, FaceCurv, Features);
 
-  PatchM.WriteStats();
-  PDeco.WriteStats();
+  // same setup as before
+  MDeco->dynamicSmoothing = true;
+  // MDeco->Decomposer().dynamics_smooth_steps = 10;
+  // (from the Tools window, same defaults)
+  MDeco->Decomposer().dynamics_smooth_steps = deco_dyn_smooth_steps;
+  MDeco->num_samples = deco_num_samples;
+  MDeco->relax_paths = deco_relax_paths;
+  MDeco->split_removal = deco_split_removal;
+  // the dynamic smoothing does not drift away from the surface
+  // MDeco->Decomposer().reproject_on_smooth = reproject_after_decomposition;
+  MDeco->Decomposer().reproject_on_smooth = true;
 
-  PatchM.GetAllSideGlobalEdges(Boundary);
-  PatchM.GetAllCorners(BoundaryVerts);
+  InitConditions();
 
-  // UpdatePathFromDecomposer();
+  // (graph, patches, batch decomposition, final path smoothing)
+  std::vector<std::vector<int>> VertPaths;
+  MDeco->ExtractPatches(VertPaths);
+  // more smoothing of the seams (reprojected on the surface below)
+  if (deco_final_smooth_passes > 0)
+    MDeco->SmoothPathsAgain(deco_final_smooth_passes);
+
+  // the final smoothing of the paths moves the vertices too: back on the
+  // surface (not the border vertices: kept fixed by the smoothing, on the
+  // symmetry plane for a half)
+  // if (reproject_after_decomposition) {
+  {
+    std::vector<bool> IsBorder;
+    Geo::getBorderVert(Connectivity, IsBorder);
+    std::vector<bool> ReprojOnly(VertPos.size(), true);
+    for (size_t i = 0; i < VertPos.size(); i++)
+      ReprojOnly[i] = !IsBorder[i];
+    Geo::TriangleSpatialIndex<ScalarType> TriGrid;
+    TriGrid.Init(SurfPos, SurfFaces);
+    Geo::ProjectOn<ScalarType>(VertPos, Connectivity, SurfPos, SurfFaces,
+                               TriGrid, &ReprojOnly);
+  }
+
+  UpdateAfterDecomposition();
+
+  // decomposition on the half: kept to save the layout with its mesh
+  has_half_layout = mesh_is_half;
+  if (has_half_layout) {
+    HalfVertPos = VertPos;
+    HalfConnectivity = Connectivity;
+    HalfVertCurv = VertCurv;
+    HalfFaceCurv = FaceCurv;
+  }
+
+  MDeco->PatchManager().GetAllSideGlobalEdges(Boundary);
+  MDeco->PatchManager().GetAllCorners(BoundaryVerts);
+
   showBoundaries = true;
   has_patch = true;
 }
@@ -1030,8 +1544,13 @@ void SmoothGlobal(bool iterative = false) {
 }
 
 void RefineForTracing() {
-  Geo::RefineForTracing<ScalarType>::RefineRequiredEdges(VertPos, Connectivity,
-                                                         Features);
+  // Geo::RefineForTracing<ScalarType>::RefineRequiredEdges(VertPos, Connectivity,
+  //                                                        Features);
+  // RefineRequiredEdges was removed from the library: RefineForFieldComputation
+  // performs the same feature-driven splits (no split of all face edges, no
+  // final smoothing, to stay close to the old behaviour)
+  Geo::RefineForTracing<ScalarType>::RefineForFieldComputation(
+      VertPos, Connectivity, Features, false, false);
   Geo::getFFAdjacency(Connectivity, NextF, NextE);
   ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
   has_remeshed = true;
@@ -1072,6 +1591,8 @@ bool LoadMesh(const std::string &path) {
     AvEdge = AvgEdgeLen(VertPos, Connectivity);
     VertPos0 = VertPos;
     Connectivity0 = Connectivity;
+    Features0 = Features;
+    Corners0 = Corners;
     InitGroundMesh();
     InitSymmetryPlane();
     UpdateFaceColor();
@@ -1126,7 +1647,8 @@ bool LoadField(const std::string &path) {
     GetFaceSingularities(FaceCurv, VertPos, Connectivity, NextF, NextE,
                          SingIndex, SingValue);
 
-    PatchM.SetSingularities(SingIndex, SingValue);
+    // (singularities are now set by MeshPatchDecomposition)
+    // PatchM.SetSingularities(SingIndex, SingValue);
     // PatchM.SetFeatureSingularities(FeatureSingIndex, FeatureSingValue);
     return true;
   } else {
@@ -1335,6 +1857,12 @@ void GetFixedVert(std::vector<int> &FixedV) {
 bool MakeDevelopableOnlyMap() {
   bool HasP =
       (MembraneSolver<ScalarType>::SolveDevelopableOnlyMap(DParam, MOut));
+  if (!HasP) {
+    HasUVMapping = false;
+    return false;
+  }
+  // same as MakeDevelopable: initialize the box before the packing
+  TriMeshBoxUV.Init(MOut.AssembledPatches_SplitUV);
   Geo::OutlinePacker<ScalarType> OPack;
   OPack.Pack(MOut.AssembledPatches_SplitUV, MOut.AssembledPatches_Connectivity,
              TriMeshBoxUV.Diag() / 100);
@@ -1435,433 +1963,959 @@ bool MakeDevelopableOnlyMap() {
 //   return true;
 // }
 
-void SetToolBar() {
-  ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+// the whole pipeline of the "Batch Process" button (a function, so that it
+// can be run also without the interface)
+// all the prints on the console (off: they go to tenso_log.txt, the console
+// shows only a short progress)
+bool verbose_console = false;
 
-  ImGui::Text("MaxErr: %.3f", MaxH); // shows: "Value: 3.142"
-  ImGui::SameLine();
-  ImGui::Text(" AvgErr: %.3f", AvgH);
-  ImGui::InputDouble("Seam L", &TargetL);
-  if (ImGui::Button("VSA Decomp"))
-    VSACluster();
+void BatchProcess() {
+  // (quiet: std::cout to the log file until the end of the function)
+  TensoLog::QuietScope Quiet(!verbose_console);
+  std::ostream &Prog = TensoLog::Console();
+  Prog << "Batch Process" << (UseSymmetry ? " (symmetric)" : "")
+       << (verbose_console ? "" : ", full log in tenso_log.txt") << std::endl;
+  std::cout << std::endl << "======== Batch Process " << PathMesh
+            << " ========" << std::endl;
+  VertPos = VertPos0;
+  Connectivity=Connectivity0;
+  Features = Features0;
+  Corners = Corners0;
+  mesh_is_half = false;
+  MOut.SolvedPos=VertPos;
+  ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+  Geo::getFFAdjacency(Connectivity, NextF, NextE);
+  // SPLIT IF NEEDED
+  double TimeB0 = NowSec();
+  if (UseSymmetry)
+    SplitMeshPlane();
+  // FIND THE FIELD
+  BatchProcessCurv();
+  // PatchM.SetSingularities(SingIndex, SingValue);
+  double TimeB1 = NowSec();
+  Prog << "field: " << TimeB1 - TimeB0 << " s" << std::endl;
+  Prog << "decomposition..." << std::endl;
 
-  if (ImGui::Button("Voronoi Decomp"))
-    VoronoiCluster();
+  // BATCH DECOMPOSE
+  BatchDecompose();
+  double TimeB2 = NowSec();
+  {
+    int NumPatches = 0;
+    if (MDeco)
+      for (size_t i = 0; i < MDeco->PatchManager().NumPatches(); i++)
+        if (!MDeco->PatchManager().isEmpty(i))
+          NumPatches++;
+    Prog << "decomposition: " << NumPatches << " patches"
+         << (mesh_is_half ? " (half mesh)" : "") << ", "
+         << TCond.num_global_updates << " membrane solves, "
+         << TimeB2 - TimeB1 << " s" << std::endl;
+  }
+
+  showSolved = true;
+  has_tenso = true;
+  showCross = false;
+  showSing = false;
+  // ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+  //                VertNormalsSolved);
+
+  // (already done in BatchDecompose)
+  // PatchM.GetAllSideGlobalEdges(Boundary);
+  // PatchM.GetAllCorners(BoundaryVerts);
+  // InitAnchMesh();
+  //  //THEN REASSEMBLE
+  // if (UseSymmetry)
+  //   ReassembleMesh();
+
+  // FINAL OPTIMIZATION
+  bool OldQconstr = MParam.useQuadConstr;
+  if (second_step_quadr_constr)
+    MParam.useQuadConstr = true;
+
+  bool fixVert = false;
+  // MembraneSolver<ScalarType>::SolveTenso(
+  //     VertPos, Connectivity, Boundary, BoundaryVerts, MParam, MOut, fixVert);
+  // (with the symmetry the anchors were chosen on the whole mesh, freely on
+  // the two sides: not symmetric. Now chosen on the half, mirrored by the
+  // reassembly, then the positions on the whole mesh with the anchors
+  // fixed: symmetric, unique solution of a convex problem)
+  if (UseSymmetry) {
+    MembraneSolver<ScalarType>::SolveTensoAnchors(
+        VertPos, Connectivity, Boundary, BoundaryVerts, MParam, MOut);
+    ReassembleMesh();
+    MembraneSolver<ScalarType>::SolveTensoPositions(
+        VertPos, Connectivity, Boundary, BoundaryVerts, MParam, MOut,
+        fixVert);
+  } else
+    MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
+                                           BoundaryVerts, MParam, MOut,
+                                           fixVert);
+
+  MParam.useQuadConstr = OldQconstr;
+  double TimeB3 = NowSec();
+  Prog << "final membrane: " << (MOut.Solved ? "solved" : "NOT SOLVED") << ", "
+       << MOut.FixedTenso.size() << " anchors, " << TimeB3 - TimeB2 << " s"
+       << std::endl;
+  if (MOut.RelaxSliversBefore >= 0)
+    Prog << "relax triangles: slivers (quality < 0.1) "
+         << MOut.RelaxSliversBefore << " -> " << MOut.RelaxSliversAfter
+         << ", worst quality " << MOut.RelaxWorstBefore << " -> "
+         << MOut.RelaxWorstAfter << std::endl;
+  // THEN FIND THE DEVELOPABLE
+  bool DevOk = MakeDevelopable();
+  double TimeB4 = NowSec();
+  {
+    Prog << "developable: " << (DevOk ? "done" : "NOT DONE");
+    if (DevOk && !MOut.FaceDistortion.empty()) {
+      ScalarType MaxD = *std::max_element(MOut.FaceDistortion.begin(),
+                                          MOut.FaceDistortion.end());
+      ScalarType AvgD = std::accumulate(MOut.FaceDistortion.begin(),
+                                        MOut.FaceDistortion.end(),
+                                        (ScalarType)0) /
+                        MOut.FaceDistortion.size();
+      Prog << ", stretch avg " << 100 * AvgD << "% max " << 100 * MaxD << "%";
+    }
+    Prog << ", " << TimeB4 - TimeB3 << " s" << std::endl;
+  }
+  std::cout << "TIMING Batch Process: field " << TimeB1 - TimeB0
+            << " s, decomposition " << TimeB2 - TimeB1
+            << " s, final membrane " << TimeB3 - TimeB2
+            << " s, developable " << TimeB4 - TimeB3 << " s, total "
+            << TimeB4 - TimeB0 << " s" << std::endl;
+
+  // FINAL UPDATE AND SHOW
+  ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                 VertNormalsSolved);
+
+  showSolved = true;
+  has_tenso = true;
+  showCross = false;
+  showSing = false;
+
+  //       PatchM.GetAllSideGlobalEdges(Boundary);
+  //       PatchM.GetAllCorners(BoundaryVerts);
+  InitAnchMesh();
+
+  UpdateFaceColor();
+
+  UpdateSeamLenght();
+
+  UpdateHousdorff();
+  Prog << "done: distance from the input avg " << AvgH << "% max " << MaxH
+       << "% of the diagonal, total " << TimeB4 - TimeB0 << " s" << std::endl;
+}
+
+// OLD interface (one window), replaced by SetConditionsBar + SetToolsBar
+// void SetToolBar() {
+//   ImGui::Begin("Tenso Structures", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+
+//   ImGui::Text("MaxErr: %.3f", MaxH); // shows: "Value: 3.142"
+//   ImGui::SameLine();
+//   ImGui::Text(" AvgErr: %.3f", AvgH);
+//   // (the membrane not solved: the result is the target mesh)
+//   if (has_tenso && !MOut.Solved)
+//     ImGui::TextColored(ImVec4(1, 0, 0, 1),
+//                        "MEMBRANE NOT SOLVED (see console / minimalsurf.log)");
+//   // ImGui::InputDouble("Seam L", &TargetL);
+//   // if (ImGui::Button("VSA Decomp"))
+//   //   VSACluster();
+
+//   // if (ImGui::Button("Voronoi Decomp"))
+//   //   VoronoiCluster();
+//   // (VSA / Voronoi removed from the interface; the seam length, total length
+//   // of the patch boundaries, was the target of those two: only shown)
+//   ImGui::Text("Seam length: %.2f", TargetL);
+
+//   ImGui::Separator();
+
+//   bool OldUseSymmetry = UseSymmetry;
+//   ImGui::Checkbox("Use Symmetry", &UseSymmetry);
+//   // ImGui::Checkbox("Save Steps", &TCond.save_steps);
+//   // (moved to the Debug section)
+//   TCond.mirror=UseSymmetry;
+//   
+//   // ImGui::SliderFloat("Field Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
+//   //                    ImGuiSliderFlags_AlwaysClamp);
+//   // SParam.GlobalSmoothVal = GlobalSmoothVal;
+//   // (only in the Field section)
+
+//   ImGui::Checkbox("Single Patch Singularities", &single_sing_cond);
+
+//   ImGui::InputDouble("Max Tenso Error", &maxErrRatio);
+//   maxErrRatio = std::max(maxErrRatio, 0.01);
+//   maxErrRatio = std::min(maxErrRatio, 1.0);
+
+//   ImGui::Checkbox("Final Step Q Cnstr", &second_step_quadr_constr);
+//   ImGui::Checkbox("Make Develop In Deco", &TCond.make_developable);
+//   if (TCond.make_developable) {
+//     ImGui::SameLine();
+//     ImGui::Checkbox("Check Distortion", &tenso_check_distortion);
+//     if (tenso_check_distortion)
+//       ImGui::InputDouble("Max Distortion (deco)", &tenso_max_distortion);
+//     tenso_max_distortion = std::max(tenso_max_distortion, 0.001);
+//   }
+//   ImGui::Checkbox("Match Patch Singularities", &tenso_match_sing_cond);
+//   // // the changes after the port, off: as the original
+//   // if (ImGui::CollapsingHeader("New Options (off = original)")) {
+//   //   ImGui::Checkbox("Use MeshPatchDecomposition", &use_mesh_patch_decomposition);
+//   //   ImGui::Checkbox("Quadrangulator Symmetry Cut", &quad_symmetry_cut);
+//   //   ImGui::Checkbox("Reproject On Input", &reproject_after_decomposition);
+//   //   ImGui::Checkbox("Strict Global Check", &tenso_strict_global_check);
+//   // }
+//   // (now always on)
+//   // debug: each step of the decomposition saved (./target_N.obj with the
+//   // patches, ./membrane_N.obj with the membrane)
+//   if (ImGui::CollapsingHeader("Debug")) {
+//     ImGui::Checkbox("Save Steps", &TCond.save_steps);
+//     // (off: the prints of Batch Process in tenso_log.txt)
+//     ImGui::Checkbox("Verbose Console", &verbose_console);
+//   }
+
+//   if (ImGui::Button("Batch Process"))
+//     BatchProcess();
+
+//   if ((UseSymmetry) && (!OldUseSymmetry))
+//     ShowSymmPlane = true;
+//   if (!UseSymmetry)
+//     ShowSymmPlane = false;
+
+//   // if (ImGui::CollapsingHeader("Symmetry")) {
+
+//   //   if (ImGui::Button("Split Symm")) {
+//   //     SplitMeshPlane();
+//   //   }
+//   //   if (ImGui::Button("Reasemble")) {
+//   //     ReassembleMesh();
+//   //   }
+//   // }
+//   // (removed: the Batch Process does both with Use Symmetry)
+
+//   if (ImGui::CollapsingHeader("Field")) {
+
+//     // ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
+
+//     ImGui::SliderFloat("Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
+//                        ImGuiSliderFlags_AlwaysClamp);
+//     SParam.GlobalSmoothVal = GlobalSmoothVal;
+
+//     ImGui::Checkbox("Align Border", &SParam.align_borders);
+
+//     if (ImGui::Button("FIND FIELD")) {
+//       BatchProcessCurv();
+//       // PatchM.SetSingularities(SingIndex, SingValue);
+//     }
+
+//     // if (!has_load_features) {
+//     //   int valueA0 = floor(
+//     //       0.5 + initial_feature_angle); // Variable to store slider value
+//     //   ImGui::SetNextItemWidth(100.0f);
+//     //   ImGui::SliderInt("Inital features", &valueA0, 0, 180);
+//     //   initial_feature_angle = valueA0;
+//     //   if (old_initial_feature_angle != initial_feature_angle) {
+//     //     UpdateFeatureCorners();
+//     //     old_initial_feature_angle = initial_feature_angle;
+//     //   }
+//     // }
+
+//     // if (ImGui::Button("Refine For Tracing")) {
+//     //   RefineForTracing();
+//     // }
+
+//     // if (has_cross_field)
+//     //   if (ImGui::Button("Refine for Connectivity")) {
+//     //     RefineForTracingConnectivity();
+//     //   }
+
+//     // ImGui::SliderInt("Ring", &Nring, 2, 5, "%d",
+//     //                  ImGuiSliderFlags_AlwaysClamp);
+//     // if (ImGui::Button("Init By Curvature")) {
+//     //   if (loadedMesh)
+//     //     InitFieldByCurvature();
+//     // }
+
+//     // if (ImGui::RadioButton("Line F", lineF)) {
+//     //   lineF = true;
+//     //   crossF = false;
+//     //   SParam.NDir = 2;
+//     // }
+//     // ImGui::SameLine();
+//     // if (ImGui::RadioButton("Cross F", crossF)) {
+//     //   lineF = false;
+//     //   crossF = true;
+//     //   SParam.NDir = 4;
+//     // }
+
+//     // // Create a slider for the float value
+//     // ImGui::SliderFloat("Top Fix", &TopIntevalFix, 0.0f, 0.3f);
+//     // SParam.TopIntevalFix = (ScalarType)TopIntevalFix;
+
+//     // ImGui::SliderFloat("Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
+//     //                    ImGuiSliderFlags_AlwaysClamp);
+//     // SParam.GlobalSmoothVal = GlobalSmoothVal;
+
+//     // if (has_cross_field && loadedMesh) {
+//     //   if (ImGui::Button("Smooth Field")) {
+//     //     if (loadedMesh)
+//     //       SmoothGlobal();
+//     //     PatchM.SetSingularities(SingIndex, SingValue);
+//     //   }
+//     // }
+//   }
+
+//   if (ImGui::CollapsingHeader("Decomposition")) {
+
+//     //if (has_cross_field) {
+//       ImGui::Checkbox("Single patch sing", &single_sing_cond);
+//       // ImGui::Checkbox("Match sing values", &match_sing_cond);
+//       ImGui::InputInt("Min Sides", &MinSides);
+//       ImGui::InputInt("Max Sides", &MaxSides);
+//       MinSides = std::max(MinSides, 2);
+//       MinSides = std::min(MinSides, 3);
+//       MaxSides = std::max(MaxSides, 5);
+//       ImGui::InputDouble("Max Error (wrt BB)", &maxErrRatio);
+//       maxErrRatio = std::max(maxErrRatio, 0.01);
+//       maxErrRatio = std::min(maxErrRatio, 1.0);
+//       ImGui::Checkbox("Tenso Condition", &tenso_condition);
+//       if (tenso_condition) {
+//         if (ImGui::CollapsingHeader("Parameters")) {
+//           if (ImGui::RadioButton("Fix None", fixMode == 0))
+//             fixMode = 0;
+//           if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
+//             fixMode = 1;
+
+//           ImGui::SliderFloat("Solution GAP", &MParam.SolutionGap, 0, 0.5,
+//                              "%1.2f", ImGuiSliderFlags_AlwaysClamp);
+
+//           // ImGui::SliderInt("Time Limit", &TimeLimit, 100, 500, "%d",
+//           //                  ImGuiSliderFlags_AlwaysClamp);
+
+//           // static const char *itemsSSMode[] = {"Interval", "Logaritmic",
+//           // "Balanced"};
+
+//           // ImGui::Combo("SubSample Mode", &SubSampleM, itemsSSMode,
+//           //              IM_ARRAYSIZE(itemsSSMode));
+
+//           ImGui::InputInt("SubSample Ratio", &MParam.SubSampleRatio);
+
+//           MParam.SubSampleRatio = std::max(MParam.SubSampleRatio, -1);
+//           MParam.SubSampleRatio = std::min(MParam.SubSampleRatio, 4);
+
+//           ImGui::InputInt("Remesh faces", &MParam.TargeFaces);
+//           MParam.TargeFaces = std::min(MParam.TargeFaces, 1000);
+//           MParam.TargeFaces = std::max(MParam.TargeFaces, 100);
+//           ImGui::Checkbox("Do Remesh", &MParam.do_remesh);
+//           ImGui::Checkbox("Use Quad Constr", &MParam.useQuadConstr);
+//           // ImGui::Indent();
+//           //  if (ImGui::CollapsingHeader("Advanced Parameters")) {
+
+//           ImGui::SliderFloat("Smoothing val", &MParam.SmoothVal, 1, 25, "%f",
+//                              ImGuiSliderFlags_AlwaysClamp);
+//           //            int MinAnchor_,int MaxAnchor_ ,double DistW_,double
+//           //            UseAnchorW_
+//           ImGui::SliderInt("Min Anchor", &MParam.MinAnchor, 0, 10, "%d",
+//                            ImGuiSliderFlags_AlwaysClamp);
+//           ImGui::SliderInt("Max Anchor", &MParam.MaxAnchor, 20, 100, "%d",
+//                            ImGuiSliderFlags_AlwaysClamp);
+//           ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100,
+//                              "%f", ImGuiSliderFlags_AlwaysClamp);
+//           ImGui::SliderFloat("Distortion weight", &MParam.DistW, 0.1, 200, "%f",
+//                              ImGuiSliderFlags_AlwaysClamp);
+//           ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1,
+//                              "%f", ImGuiSliderFlags_AlwaysClamp);
+//           // tangential relaxation of the slivers of the membrane
+//           ImGui::Checkbox("Relax Triangles", &MParam.RelaxTriangles);
+//           if (MParam.RelaxTriangles)
+//             ImGui::SliderInt("Relax Steps", &MParam.RelaxSteps, 1, 50);
+//           // MinAlign.SmoothVal = val_s;
+//           //}
+//         }
+//       //}
+//       if (ImGui::Button("Decomose")) {
+//         BatchDecompose();
+//         if (!tenso_condition) {
+//           MOut.SolvedPos = VertPos;
+//         }
+
+//         assert(MOut.SolvedPos.size() == VertPos.size());
+
+//         if (tenso_condition) {
+//           showSolved = true;
+//           has_tenso = true;
+//           showCross = false;
+//           showSing = false;
+
+//           ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+//                          VertNormalsSolved);
+
+//           // (already done in BatchDecompose)
+//           // PatchM.GetAllSideGlobalEdges(Boundary);
+//           // PatchM.GetAllCorners(BoundaryVerts);
+//           InitAnchMesh();
+//         }
+//       }
+//     }
+//   }
+//   // if (ImGui::CollapsingHeader("Remesh")) {
+//   //   ImGui::InputInt("target faces)", &TargeFaces);
+//   //   TargeFaces = std::min(TargeFaces, 1000);
+//   //   TargeFaces = std::max(TargeFaces, 100);
+//   //   if (ImGui::Button("Do Remesh")) {
+//   //     RemeshPatch<ScalarType>::RemeshWithPatchDeco(
+//   //         VertPos, Connectivity, Boundary, BoundaryVerts, TargeFaces);
+
+//   //     UpdatePathFromDecomposer();
+
+//   //     ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+
+//   //     Geo::getFFAdjacency(Connectivity, NextF, NextE);
+//   //     // ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
+//   //     has_cross_field = false;
+//   //     has_patch = true;
+//   //   }
+//   // }
+
+//   if (has_patch) {
+//     if (ImGui::CollapsingHeader("TensoStructure")) {
+//       ImGui::Checkbox("Second iteration fix anchors at position",
+//                       &secondItFixAnchor);
+
+//       // ImGui::Unindent();
+//       if (ImGui::Button("Tenso Position")) {
+
+//         MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
+//                                                BoundaryVerts, MParam, MOut,
+//                                                secondItFixAnchor);
+//         // SolveTenso(MParam.do_remesh, MParam.useQuadConstr);
+//         showSolved = true;
+//         has_tenso = true;
+//         showCross = false;
+//         showSing = false;
+//         ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+//                        VertNormalsSolved);
+//         InitAnchMesh();
+//       }
+//     }
+//   }
+//   // // return updated mesh, one argument is the distortion colorized
+//   if (ImGui::CollapsingHeader("Developable")) {
+//     ImGui::InputInt("Ite Devel", &DParam.devel_num_ite);
+//     DParam.devel_num_ite = std::max(DParam.devel_num_ite, 0);
+//     ImGui::InputInt("Substep Devel", &DParam.devel_sub_step);
+//     DParam.devel_sub_step = std::max(DParam.devel_sub_step, 0);
+
+//     ImGui::InputDouble("Ave Stretch", &DParam.devel_maxAllowed_AverageStretch,
+//                        0.0, 0.0, "%.3f");
+//     ImGui::InputDouble("Max Stretch", &DParam.devel_maxAllowed_Stretch, 0.0,
+//                        0.0, "%.3f");
+//     ImGui::InputDouble("Max Distance",
+//                        &DParam.devel_maxAllowed_DistanceFromPosition, 0.0, 0.0,
+//                        "%.3f");
+
+//     if (has_tenso) {
+//       if (ImGui::Button("Make dev only map")) {
+//         MakeDevelopableOnlyMap();
+//         InitAnchMesh();
+//       }
+//       if (ImGui::Button("Make Developable")) {
+//         MakeDevelopable();
+//         InitAnchMesh();
+//       }
+//     }
+//   }
+
+//   ImGui::Separator();
+//   if (ImGui::CollapsingHeader("Create Ropes")) {
+//     ImGui::InputDouble("Max Poles", &MaxPoles, 0.0, 0.0, "%.3f");
+//     ImGui::InputDouble("Max connectionforce per Vert ", &maxConnections, 0.0,
+//                        0.0, "%.3f");
+//     ImGui::InputDouble("Connection Penalty", &connectionPenalty, 0.0, 0.0,
+//                        "%.3f");
+//     ImGui::InputDouble("Max Height", &maxHeight, 0.0, 0.0, "%.3f");
+//     ImGui::InputDouble("Max Force Per Rope", &maxForcePerRope, 0.0, 0.0,
+//                        "%.3f");
+
+//     if (ImGui::Button("start computation of ropes  ")) {
+//       if (has_tenso) {
+//         cout << "starting the computation to create ropes " << endl;
+//         // later take the developable solved mesh
+//         MatrixXd ropesV;
+//         MatrixXi ropesF;
+//         EigenInterface<ScalarType>::GetTriMeshData(MOut.SolvedPos, Connectivity,
+//                                                    ropesF, ropesV);
+
+//         std::vector<int> vertices_of_interest =
+//             MOut.FixedTenso; // = MinAlign.getAnchorVec();
+
+//         BoundaryNormalOptimization optimizer(
+//             ropesV, ropesF, vertices_of_interest, MOut.devRestLengths,
+//             static_cast<int>(MaxPoles), maxConnections, connectionPenalty,
+//             maxForcePerRope, maxHeight);
+//         // Solve the optimization problem
+//         if (optimizer.solve()) {
+//           cout << "solved the optimization problem" << endl;
+//           // // Print results
+//           std::vector<double> ropeTension;
+//           lampPostVert.clear();
+//           lampPostEdge.clear();
+//           ropeVert.clear();
+//           ropeEdge.clear();
+//           optimizer.printResults(lampPostVert, lampPostEdge, ropeVert, ropeEdge,
+//                                  ropeTension);
+//           // optimizer.printResults(lampPostVert, lampPostEdge, ropeVert,
+//           //                        ropeEdge);
+//           showRopes = true;
+//           showMesh = false;
+//           cout << "finished printing, now computing normals" << endl;
+//           EigenInterface<ScalarType>::GetTriMeshData(
+//               ropesF, ropesV, MOut.SolvedPos, Connectivity);
+//           // (Connectivity rewritten: adjacency and colors with it)
+//           Geo::getFFAdjacency(Connectivity, NextF, NextE);
+//           if (FaceColSolved.size() != Connectivity.size())
+//             UpdateFaceColor();
+
+//           ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+//                          VertNormalsSolved);
+//           //                std::vector<std::vector<int>> &Faces
+//           //                SolvedPos
+//           //                showSolved = true;
+//           InitRopeMesh();
+//         } else {
+//           std::cerr << "Optimization failed." << std::endl;
+//         }
+//       } else {
+//         std::cout << "No tenso structure to create ropes from" << endl;
+//       }
+//     }
+//   }
+//   ImGui::Separator();
+//   if (ImGui::CollapsingHeader("Save")) {
+//     if (ImGui::Button("SAVE ALL")) {
+//       CreateOutputFolder();
+//       SaveTargetMesh();
+//       SavePatch();
+//       SaveField();
+//       SaveTensoStructure();
+//       SaveScenario();
+//       SaveSVG();
+//       SaveStats();
+//     }
+//     // if (ImGui::Button("Save Mesh")) {
+//     //   SaveMesh();
+//     // }
+
+//     // ImGui::SameLine();
+//     // if (ImGui::Button("Save Field")) {
+//     //   SaveField();
+//     // }
+
+//     // ImGui::SameLine();
+//     // if (ImGui::Button("Save Features")) {
+//     //   SaveFeatures();
+//     // }
+//   }
+//   ImGui::End();
+// }
+
+// the computation of the ropes (was in the "Create Ropes" section)
+void ComputeRopes() {
+  if (!has_tenso) {
+    std::cout << "No tenso structure to create ropes from" << endl;
+    return;
+  }
+  cout << "starting the computation to create ropes " << endl;
+  // later take the developable solved mesh
+  MatrixXd ropesV;
+  MatrixXi ropesF;
+  EigenInterface<ScalarType>::GetTriMeshData(MOut.SolvedPos, Connectivity,
+                                             ropesF, ropesV);
+
+  std::vector<int> vertices_of_interest =
+      MOut.FixedTenso; // = MinAlign.getAnchorVec();
+
+  // the rest lengths of the developable step, on the same faces: otherwise
+  // (no developable, or on another mesh) out of range; the current lengths
+  // then, no tension from the membrane (only the gravity)
+  MatrixXd RestL = MOut.devRestLengths;
+  if ((RestL.rows() != ropesF.rows()) || (RestL.cols() != 3)) {
+    std::cout << "WARNING: no rest lengths of the developable step for this "
+                 "mesh, ropes without the membrane tension"
+              << std::endl;
+    igl::edge_lengths(ropesV, ropesF, RestL);
+  }
+
+  // symmetric: the half on the positive side of the plane, half the poles
+  // (rounded up: a pole on the plane counts once), then mirrored
+  bool SymmRopes = ropesSymmetric && UseSymmetry && (!mesh_is_half);
+  int NumPoles = static_cast<int>(MaxPoles);
+  if (SymmRopes)
+    NumPoles = (NumPoles + 1) / 2;
+  Eigen::Vector3d PlaneN(SymmetryPlane.Direction().X,
+                         SymmetryPlane.Direction().Y,
+                         SymmetryPlane.Direction().Z);
+  BoundaryNormalOptimization optimizer(
+      // ropesV, ropesF, vertices_of_interest, MOut.devRestLengths,
+      ropesV, ropesF, vertices_of_interest, RestL,
+      // static_cast<int>(MaxPoles), maxConnections, connectionPenalty,
+      NumPoles, maxConnections, connectionPenalty,
+      maxForcePerRope, maxHeight, ropesCentralPole, ropesFromAbove, SymmRopes,
+      PlaneN, (double)SymmetryPlane.Offset());
+  optimizer.StopGap = ropesStopGap;
+  optimizer.StallGap = ropesStallGap;
+  optimizer.StallTime = ropesStallTime;
+  // Solve the optimization problem
+  if (optimizer.solve()) {
+    cout << "solved the optimization problem" << endl;
+    // // Print results
+    std::vector<double> ropeTension;
+    lampPostVert.clear();
+    lampPostEdge.clear();
+    ropeVert.clear();
+    ropeEdge.clear();
+    optimizer.printResults(lampPostVert, lampPostEdge, ropeVert, ropeEdge,
+                           ropeTension);
+    // symmetric: mirror the ropes and the poles not on the plane
+    if (SymmRopes) {
+      ScalarType Tol = MeshBox.Diag() * 1e-4;
+      auto OnPlane = [&](const Geo::Point3<double> &P) {
+        Geo::Point3<ScalarType> PS(P.X, P.Y, P.Z);
+        return std::abs(SymmetryPlane.SignedDistance(PS)) <= Tol;
+      };
+      auto Mirr = [&](const Geo::Point3<double> &P) {
+        Geo::Point3<ScalarType> PS(P.X, P.Y, P.Z);
+        Geo::Point3<ScalarType> M = SymmetryPlane.Mirror(PS);
+        return Geo::Point3<double>(M.X, M.Y, M.Z);
+      };
+      size_t NumRopes = ropeEdge.size();
+      for (size_t i = 0; i < NumRopes; i++) {
+        Geo::Point3<double> P0 = ropeVert[ropeEdge[i].first];
+        Geo::Point3<double> P1 = ropeVert[ropeEdge[i].second];
+        if (OnPlane(P0) && OnPlane(P1))
+          continue;
+        int Idx = (int)ropeVert.size();
+        ropeVert.push_back(Mirr(P0));
+        ropeVert.push_back(Mirr(P1));
+        ropeEdge.push_back(std::pair<int, int>(Idx, Idx + 1));
+        ropeTension.push_back(ropeTension[i]);
+      }
+      size_t NumPosts = lampPostEdge.size();
+      for (size_t i = 0; i < NumPosts; i++) {
+        Geo::Point3<double> P0 = lampPostVert[lampPostEdge[i].first];
+        Geo::Point3<double> P1 = lampPostVert[lampPostEdge[i].second];
+        if (OnPlane(P0))
+          continue;
+        int Idx = (int)lampPostVert.size();
+        lampPostVert.push_back(Mirr(P0));
+        lampPostVert.push_back(Mirr(P1));
+        lampPostEdge.push_back(std::pair<int, int>(Idx, Idx + 1));
+      }
+      std::cout << "ropes: mirrored, " << ropeEdge.size() << " ropes, "
+                << lampPostEdge.size() << " poles" << std::endl;
+    }
+    // optimizer.printResults(lampPostVert, lampPostEdge, ropeVert,
+    //                        ropeEdge);
+    showRopes = true;
+    showMesh = false;
+    cout << "finished printing, now computing normals" << endl;
+    EigenInterface<ScalarType>::GetTriMeshData(
+        ropesF, ropesV, MOut.SolvedPos, Connectivity);
+    // (Connectivity rewritten: adjacency and colors with it)
+    Geo::getFFAdjacency(Connectivity, NextF, NextE);
+    if (FaceColSolved.size() != Connectivity.size())
+      UpdateFaceColor();
+
+    ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
+                   VertNormalsSolved);
+    //                std::vector<std::vector<int>> &Faces
+    //                SolvedPos
+    //                showSolved = true;
+    InitRopeMesh();
+  } else {
+    std::cerr << "Optimization failed." << std::endl;
+  }
+}
+
+// condition names in yellow, section names in magenta (as in the
+// developable decomposer)
+static const ImVec4 GUIConditionColor(1, 1, 0, 1);
+static const ImVec4 GUISectionColor(1, 0, 1, 1);
+
+// window with all the conditions of the decomposition
+void SetConditionsBar() {
+  ImGui::Begin("Conditions", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+
+  // (the unique singularity per patch is not in the interface: kept as it is)
+  // ImGui::Checkbox("Single Patch Singularities", &single_sing_cond);
+
+  ImGui::TextColored(GUIConditionColor, "SIDES");
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputInt("Min Sides", &MinSides);
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputInt("Max Sides", &MaxSides);
+  MinSides = std::max(MinSides, 2);
+  MinSides = std::min(MinSides, 3);
+  MaxSides = std::max(MaxSides, 5);
 
   ImGui::Separator();
+  ImGui::TextColored(GUIConditionColor, "SINGULARITIES");
+  ImGui::Checkbox("Match Singularity Values", &tenso_match_sing_cond);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("the singularities of the field must match the ones of the patch layout");
 
-  bool OldUseSymmetry = UseSymmetry;
-  ImGui::Checkbox("Use Symmetry", &UseSymmetry);
-  ImGui::Checkbox("Save Steps", &TCond.save_steps);
-  TCond.mirror=UseSymmetry;
-  
-  ImGui::SliderFloat("Field Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
-                     ImGuiSliderFlags_AlwaysClamp);
-  SParam.GlobalSmoothVal = GlobalSmoothVal;
-
-  ImGui::Checkbox("Single Patch Singularities", &single_sing_cond);
-
-  ImGui::InputDouble("Max Tenso Error", &maxErrRatio);
+  ImGui::Separator();
+  ImGui::TextColored(GUIConditionColor, "TENSILE STRUCTURE");
+  ImGui::Checkbox("Use##tenso", &tenso_condition);
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(100);
+  ImGui::InputDouble("Max Error", &maxErrRatio, 0, 0, "%.3f");
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("max distance of the membrane from the target (fraction of the bbox diagonal)");
   maxErrRatio = std::max(maxErrRatio, 0.01);
   maxErrRatio = std::min(maxErrRatio, 1.0);
 
-  ImGui::Checkbox("Final Step Q Cnstr", &second_step_quadr_constr);
-  ImGui::Checkbox("Make Develop In Deco", &TCond.make_developable);
+  // the developable simulation is part of the condition (each step of the
+  // decomposition), always on
+  TCond.make_developable = true;
+  ImGui::Checkbox("Check Distortion", &tenso_check_distortion);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("reject the patches whose developable map stretches more than Max Stretch");
+  // (own threshold before, now Max Stretch of the developability)
+  // if (tenso_check_distortion) {
+  //   ImGui::SameLine();
+  //   ImGui::SetNextItemWidth(80);
+  //   ImGui::InputDouble("Max Distortion##deco", &tenso_max_distortion, 0, 0,
+  //                      "%.3f");
+  // }
+  // tenso_max_distortion = std::max(tenso_max_distortion, 0.001);
+  if (tenso_check_distortion) {
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputDouble("Max Stretch##check", &DParam.devel_maxAllowed_Stretch,
+                       0.0, 0.0, "%.3f");
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("max relative stretch of the edges (0.3 = 30%%), same as in Advanced Developability");
+  }
+  DParam.devel_maxAllowed_Stretch =
+      std::max(DParam.devel_maxAllowed_Stretch, 0.001);
 
-  if (ImGui::Button("Batch Process")) {
-    VertPos = VertPos0;
-    Connectivity=Connectivity0;
-    MOut.SolvedPos=VertPos;
-    ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
-    Geo::getFFAdjacency(Connectivity, NextF, NextE);
-    // SPLIT IF NEEDED
-    if (UseSymmetry)
-      SplitMeshPlane();
-    // FIND THE FIELD
-    BatchProcessCurv();
-    PatchM.SetSingularities(SingIndex, SingValue);
+  // (three submenus instead of a single "Advanced")
+  if (ImGui::TreeNode("Advanced Membrane")) {
+    ImGui::Checkbox("Fix Border Corners", &MParam.FixBorderCorners);
+    ImGui::Checkbox("Final Step Quad Constr", &second_step_quadr_constr);
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("Solution GAP", &MParam.SolutionGap, 0, 0.5, "%1.2f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("SubSample Ratio", &MParam.SubSampleRatio);
+    MParam.SubSampleRatio = std::max(MParam.SubSampleRatio, -1);
+    MParam.SubSampleRatio = std::min(MParam.SubSampleRatio, 4);
+    ImGui::Checkbox("Do Remesh", &MParam.do_remesh);
+    if (MParam.do_remesh) {
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(80);
+      ImGui::InputInt("Remesh faces", &MParam.TargeFaces);
+    }
+    MParam.TargeFaces = std::min(MParam.TargeFaces, 1000);
+    MParam.TargeFaces = std::max(MParam.TargeFaces, 100);
+    ImGui::Checkbox("Use Quad Constr", &MParam.useQuadConstr);
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("Smoothing val", &MParam.SmoothVal, 1, 25, "%f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("Distortion weight", &MParam.DistW, 0.1, 200, "%f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1,
+                       "%f", ImGuiSliderFlags_AlwaysClamp);
 
-    // BATCH DECOMPOSE
-    BatchDecompose();
-
-    showSolved = true;
-    has_tenso = true;
-    showCross = false;
-    showSing = false;
-    // ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
-    //                VertNormalsSolved);
-
-    PatchM.GetAllSideGlobalEdges(Boundary);
-    PatchM.GetAllCorners(BoundaryVerts);
-    // InitAnchMesh();
-    //  //THEN REASSEMBLE
-    if (UseSymmetry)
-      ReassembleMesh();
-
-    // FINAL OPTIMIZATION
-    bool OldQconstr = MParam.useQuadConstr;
-    if (second_step_quadr_constr)
-      MParam.useQuadConstr = true;
-
-    bool fixVert = false;
-    MembraneSolver<ScalarType>::SolveTenso(
-        VertPos, Connectivity, Boundary, BoundaryVerts, MParam, MOut, fixVert);
-
-    MParam.useQuadConstr = OldQconstr;
-    // THEN FIND THE DEVELOPABLE
-    MakeDevelopable();
-
-    // FINAL UPDATE AND SHOW
-    ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
-                   VertNormalsSolved);
-
-    showSolved = true;
-    has_tenso = true;
-    showCross = false;
-    showSing = false;
-
-    //       PatchM.GetAllSideGlobalEdges(Boundary);
-    //       PatchM.GetAllCorners(BoundaryVerts);
-    InitAnchMesh();
-
-    UpdateFaceColor();
-
-    UpdateSeamLenght();
-
-    UpdateHousdorff();
+    // tangential relaxation of the slivers of the membrane
+    ImGui::Checkbox("Relax Triangles", &MParam.RelaxTriangles);
+    if (MParam.RelaxTriangles) {
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(80);
+      ImGui::SliderInt("Relax Steps", &MParam.RelaxSteps, 1, 50);
+    }
+    ImGui::TreePop();
   }
 
+  if (ImGui::TreeNode("Advanced Anchors")) {
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderInt("Min Anchor", &MParam.MinAnchor, 0, 10, "%d",
+                     ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderInt("Max Anchor", &MParam.MaxAnchor, 20, 100, "%d",
+                     ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100, "%f",
+                       ImGuiSliderFlags_AlwaysClamp);
+    ImGui::TreePop();
+  }
+
+  if (ImGui::TreeNode("Advanced Developability")) {
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputInt("Ite Devel", &DParam.devel_num_ite);
+    DParam.devel_num_ite = std::max(DParam.devel_num_ite, 0);
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputInt("Substep Devel", &DParam.devel_sub_step);
+    DParam.devel_sub_step = std::max(DParam.devel_sub_step, 0);
+    // (Ave Stretch and Max Distance were never used: removed)
+    // ImGui::SetNextItemWidth(80);
+    // ImGui::InputDouble("Ave Stretch", &DParam.devel_maxAllowed_AverageStretch,
+    //                    0.0, 0.0, "%.3f");
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputDouble("Max Stretch", &DParam.devel_maxAllowed_Stretch, 0.0,
+                       0.0, "%.3f");
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("max relative stretch of the edges, used by Check Distortion");
+    // ImGui::SetNextItemWidth(80);
+    // ImGui::InputDouble("Max Distance",
+    //                    &DParam.devel_maxAllowed_DistanceFromPosition, 0.0, 0.0,
+    //                    "%.3f");
+    ImGui::TreePop();
+  }
+
+  ImGui::End();
+}
+
+// window with the tools: setup and batch, ropes, save
+void SetToolsBar() {
+  ImGui::Begin("Tools", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+
+  // results
+  ImGui::Text("MaxErr: %.3f", MaxH);
+  ImGui::SameLine();
+  ImGui::Text(" AvgErr: %.3f", AvgH);
+  ImGui::SameLine();
+  ImGui::Text(" Seam length: %.2f", TargetL);
+  // (the membrane not solved: the result is the target mesh)
+  if (has_tenso && !MOut.Solved)
+    ImGui::TextColored(ImVec4(1, 0, 0, 1),
+                       "MEMBRANE NOT SOLVED (see tenso_log.txt / minimalsurf.log)");
+
+  ImGui::Separator();
+  if (ImGui::Button("BATCH PROCESS"))
+    BatchProcess();
+  ImGui::SameLine();
+  bool OldUseSymmetry = UseSymmetry;
+  ImGui::Checkbox("Symmetry", &UseSymmetry);
+  TCond.mirror = UseSymmetry;
   if ((UseSymmetry) && (!OldUseSymmetry))
     ShowSymmPlane = true;
   if (!UseSymmetry)
     ShowSymmPlane = false;
 
-  if (ImGui::CollapsingHeader("Symmetry")) {
+  ImGui::Separator();
+  ImGui::TextColored(GUISectionColor, "DECOMPOSITION");
+  ImGui::Checkbox("Relax Paths", &deco_relax_paths);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("relax the paths after they are added");
+  ImGui::SameLine();
+  ImGui::Checkbox("Split When Remove", &deco_split_removal);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("in the final removal try also to split the paths");
+  ImGui::SetNextItemWidth(100);
+  if (ImGui::InputInt("Final Smooth Passes", &deco_final_smooth_passes))
+    deco_final_smooth_passes = std::max(0, deco_final_smooth_passes);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("more smoothing of the seams at the end of the decomposition, paths as features (0 = off)");
 
-    if (ImGui::Button("Split Symm")) {
-      SplitMeshPlane();
-    }
-    if (ImGui::Button("Reasemble")) {
-      ReassembleMesh();
-    }
-  }
-
-  if (ImGui::CollapsingHeader("Field")) {
-
-    // ImGui::Checkbox("Process mesh for Tracing", &processForTracing);
-
+  // samples, dynamic smoothing and field in a submenu
+  if (ImGui::TreeNode("Advanced##deco")) {
+    ImGui::SetNextItemWidth(100);
+    ImGui::InputInt("Samples", &deco_num_samples);
+    deco_num_samples = std::max(deco_num_samples, 10);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("number of candidate paths traced");
+    ImGui::SetNextItemWidth(100);
+    if (ImGui::InputInt("Dyn Smooth Steps", &deco_dyn_smooth_steps))
+      deco_dyn_smooth_steps = std::max(0, deco_dyn_smooth_steps);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("smoothing steps around each added path (0 = off)");
+    ImGui::TextDisabled("Field");
+    ImGui::SetNextItemWidth(120);
     ImGui::SliderFloat("Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
                        ImGuiSliderFlags_AlwaysClamp);
     SParam.GlobalSmoothVal = GlobalSmoothVal;
-
+    ImGui::SameLine();
     ImGui::Checkbox("Align Border", &SParam.align_borders);
-
-    if (ImGui::Button("FIND FIELD")) {
-      BatchProcessCurv();
-      PatchM.SetSingularities(SingIndex, SingValue);
-    }
-
-    // if (!has_load_features) {
-    //   int valueA0 = floor(
-    //       0.5 + initial_feature_angle); // Variable to store slider value
-    //   ImGui::SetNextItemWidth(100.0f);
-    //   ImGui::SliderInt("Inital features", &valueA0, 0, 180);
-    //   initial_feature_angle = valueA0;
-    //   if (old_initial_feature_angle != initial_feature_angle) {
-    //     UpdateFeatureCorners();
-    //     old_initial_feature_angle = initial_feature_angle;
-    //   }
-    // }
-
-    // if (ImGui::Button("Refine For Tracing")) {
-    //   RefineForTracing();
-    // }
-
-    // if (has_cross_field)
-    //   if (ImGui::Button("Refine for Connectivity")) {
-    //     RefineForTracingConnectivity();
-    //   }
-
-    // ImGui::SliderInt("Ring", &Nring, 2, 5, "%d",
-    //                  ImGuiSliderFlags_AlwaysClamp);
-    // if (ImGui::Button("Init By Curvature")) {
-    //   if (loadedMesh)
-    //     InitFieldByCurvature();
-    // }
-
-    // if (ImGui::RadioButton("Line F", lineF)) {
-    //   lineF = true;
-    //   crossF = false;
-    //   SParam.NDir = 2;
-    // }
-    // ImGui::SameLine();
-    // if (ImGui::RadioButton("Cross F", crossF)) {
-    //   lineF = false;
-    //   crossF = true;
-    //   SParam.NDir = 4;
-    // }
-
-    // // Create a slider for the float value
-    // ImGui::SliderFloat("Top Fix", &TopIntevalFix, 0.0f, 0.3f);
-    // SParam.TopIntevalFix = (ScalarType)TopIntevalFix;
-
-    // ImGui::SliderFloat("Smoothness", &GlobalSmoothVal, 50, 500, "%1.f",
-    //                    ImGuiSliderFlags_AlwaysClamp);
-    // SParam.GlobalSmoothVal = GlobalSmoothVal;
-
-    // if (has_cross_field && loadedMesh) {
-    //   if (ImGui::Button("Smooth Field")) {
-    //     if (loadedMesh)
-    //       SmoothGlobal();
-    //     PatchM.SetSingularities(SingIndex, SingValue);
-    //   }
-    // }
-  }
-
-  if (ImGui::CollapsingHeader("Decomposition")) {
-
-    //if (has_cross_field) {
-      ImGui::Checkbox("Single patch sing", &single_sing_cond);
-      // ImGui::Checkbox("Match sing values", &match_sing_cond);
-      ImGui::InputInt("Min Sides", &MinSides);
-      ImGui::InputInt("Max Sides", &MaxSides);
-      MinSides = std::max(MinSides, 2);
-      MinSides = std::min(MinSides, 3);
-      MaxSides = std::max(MaxSides, 5);
-      ImGui::InputDouble("Max Error (wrt BB)", &maxErrRatio);
-      maxErrRatio = std::max(maxErrRatio, 0.01);
-      maxErrRatio = std::min(maxErrRatio, 1.0);
-      ImGui::Checkbox("Tenso Condition", &tenso_condition);
-      if (tenso_condition) {
-        if (ImGui::CollapsingHeader("Parameters")) {
-          if (ImGui::RadioButton("Fix None", fixMode == 0))
-            fixMode = 0;
-          if (ImGui::RadioButton("Fix Border Vertices", fixMode == 1))
-            fixMode = 1;
-
-          ImGui::SliderFloat("Solution GAP", &MParam.SolutionGap, 0, 0.5,
-                             "%1.2f", ImGuiSliderFlags_AlwaysClamp);
-
-          // ImGui::SliderInt("Time Limit", &TimeLimit, 100, 500, "%d",
-          //                  ImGuiSliderFlags_AlwaysClamp);
-
-          // static const char *itemsSSMode[] = {"Interval", "Logaritmic",
-          // "Balanced"};
-
-          // ImGui::Combo("SubSample Mode", &SubSampleM, itemsSSMode,
-          //              IM_ARRAYSIZE(itemsSSMode));
-
-          ImGui::InputInt("SubSample Ratio", &MParam.SubSampleRatio);
-
-          MParam.SubSampleRatio = std::max(MParam.SubSampleRatio, -1);
-          MParam.SubSampleRatio = std::min(MParam.SubSampleRatio, 4);
-
-          ImGui::InputInt("Remesh faces", &MParam.TargeFaces);
-          MParam.TargeFaces = std::min(MParam.TargeFaces, 1000);
-          MParam.TargeFaces = std::max(MParam.TargeFaces, 100);
-          ImGui::Checkbox("Do Remesh", &MParam.do_remesh);
-          ImGui::Checkbox("Use Quad Constr", &MParam.useQuadConstr);
-          // ImGui::Indent();
-          //  if (ImGui::CollapsingHeader("Advanced Parameters")) {
-
-          ImGui::SliderFloat("Smoothing val", &MParam.SmoothVal, 1, 25, "%f",
-                             ImGuiSliderFlags_AlwaysClamp);
-          //            int MinAnchor_,int MaxAnchor_ ,double DistW_,double
-          //            UseAnchorW_
-          ImGui::SliderInt("Min Anchor", &MParam.MinAnchor, 0, 10, "%d",
-                           ImGuiSliderFlags_AlwaysClamp);
-          ImGui::SliderInt("Max Anchor", &MParam.MaxAnchor, 20, 100, "%d",
-                           ImGuiSliderFlags_AlwaysClamp);
-          ImGui::SliderFloat("Use Anchor weight", &MParam.UseAnchorW, 0.1, 100,
-                             "%f", ImGuiSliderFlags_AlwaysClamp);
-          ImGui::SliderFloat("Distortion weight", &MParam.DistW, 0.1, 200, "%f",
-                             ImGuiSliderFlags_AlwaysClamp);
-          ImGui::SliderFloat("Max Distortion", &MParam.MaxDBoundary, 0.001, 0.1,
-                             "%f", ImGuiSliderFlags_AlwaysClamp);
-          // MinAlign.SmoothVal = val_s;
-          //}
-        }
-      //}
-      if (ImGui::Button("Decomose")) {
-        BatchDecompose();
-        if (!tenso_condition) {
-          MOut.SolvedPos = VertPos;
-        }
-
-        assert(MOut.SolvedPos.size() == VertPos.size());
-
-        if (tenso_condition) {
-          showSolved = true;
-          has_tenso = true;
-          showCross = false;
-          showSing = false;
-
-          ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
-                         VertNormalsSolved);
-
-          PatchM.GetAllSideGlobalEdges(Boundary);
-          PatchM.GetAllCorners(BoundaryVerts);
-          InitAnchMesh();
-        }
-      }
-    }
-  }
-  // if (ImGui::CollapsingHeader("Remesh")) {
-  //   ImGui::InputInt("target faces)", &TargeFaces);
-  //   TargeFaces = std::min(TargeFaces, 1000);
-  //   TargeFaces = std::max(TargeFaces, 100);
-  //   if (ImGui::Button("Do Remesh")) {
-  //     RemeshPatch<ScalarType>::RemeshWithPatchDeco(
-  //         VertPos, Connectivity, Boundary, BoundaryVerts, TargeFaces);
-
-  //     UpdatePathFromDecomposer();
-
-  //     ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
-
-  //     Geo::getFFAdjacency(Connectivity, NextF, NextE);
-  //     // ComputeNormals(VertPos, Connectivity, FaceNormals, VertNormals);
-  //     has_cross_field = false;
-  //     has_patch = true;
-  //   }
-  // }
-
-  if (has_patch) {
-    if (ImGui::CollapsingHeader("TensoStructure")) {
-      ImGui::Checkbox("Second iteration fix anchors at position",
-                      &secondItFixAnchor);
-
-      // ImGui::Unindent();
-      if (ImGui::Button("Tenso Position")) {
-
-        MembraneSolver<ScalarType>::SolveTenso(VertPos, Connectivity, Boundary,
-                                               BoundaryVerts, MParam, MOut,
-                                               secondItFixAnchor);
-        // SolveTenso(MParam.do_remesh, MParam.useQuadConstr);
-        showSolved = true;
-        has_tenso = true;
-        showCross = false;
-        showSing = false;
-        ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
-                       VertNormalsSolved);
-        InitAnchMesh();
-      }
-    }
-  }
-  // // return updated mesh, one argument is the distortion colorized
-  if (ImGui::CollapsingHeader("Developable")) {
-    ImGui::InputInt("Ite Devel", &DParam.devel_num_ite);
-    DParam.devel_num_ite = std::max(DParam.devel_num_ite, 0);
-    ImGui::InputInt("Substep Devel", &DParam.devel_sub_step);
-    DParam.devel_sub_step = std::max(DParam.devel_sub_step, 0);
-
-    ImGui::InputDouble("Ave Stretch", &DParam.devel_maxAllowed_AverageStretch,
-                       0.0, 0.0, "%.3f");
-    ImGui::InputDouble("Max Stretch", &DParam.devel_maxAllowed_Stretch, 0.0,
-                       0.0, "%.3f");
-    ImGui::InputDouble("Max Distance",
-                       &DParam.devel_maxAllowed_DistanceFromPosition, 0.0, 0.0,
-                       "%.3f");
-
-    if (has_tenso) {
-      if (ImGui::Button("Make dev only map")) {
-        MakeDevelopableOnlyMap();
-        InitAnchMesh();
-      }
-      if (ImGui::Button("Make Developable")) {
-        MakeDevelopable();
-        InitAnchMesh();
-      }
-    }
+    ImGui::TreePop();
   }
 
   ImGui::Separator();
-  if (ImGui::CollapsingHeader("Create Ropes")) {
-    ImGui::InputDouble("Max Poles", &MaxPoles, 0.0, 0.0, "%.3f");
-    ImGui::InputDouble("Max connectionforce per Vert ", &maxConnections, 0.0,
-                       0.0, "%.3f");
-    ImGui::InputDouble("Connection Penalty", &connectionPenalty, 0.0, 0.0,
-                       "%.3f");
-    ImGui::InputDouble("Max Height", &maxHeight, 0.0, 0.0, "%.3f");
-    ImGui::InputDouble("Max Force Per Rope", &maxForcePerRope, 0.0, 0.0,
-                       "%.3f");
-
-    if (ImGui::Button("start computation of ropes  ")) {
-      if (has_tenso) {
-        cout << "starting the computation to create ropes " << endl;
-        // later take the developable solved mesh
-        MatrixXd ropesV;
-        MatrixXi ropesF;
-        EigenInterface<ScalarType>::GetTriMeshData(MOut.SolvedPos, Connectivity,
-                                                   ropesF, ropesV);
-
-        std::vector<int> vertices_of_interest =
-            MOut.FixedTenso; // = MinAlign.getAnchorVec();
-
-        BoundaryNormalOptimization optimizer(
-            ropesV, ropesF, vertices_of_interest, MOut.devRestLengths,
-            static_cast<int>(MaxPoles), maxConnections, connectionPenalty,
-            maxForcePerRope, maxHeight);
-        // Solve the optimization problem
-        if (optimizer.solve()) {
-          cout << "solved the optimization problem" << endl;
-          // // Print results
-          std::vector<double> ropeTension;
-          lampPostVert.clear();
-          lampPostEdge.clear();
-          ropeVert.clear();
-          ropeEdge.clear();
-          optimizer.printResults(lampPostVert, lampPostEdge, ropeVert, ropeEdge,
-                                 ropeTension);
-          // optimizer.printResults(lampPostVert, lampPostEdge, ropeVert,
-          //                        ropeEdge);
-          showRopes = true;
-          showMesh = false;
-          cout << "finished printing, now computing normals" << endl;
-          EigenInterface<ScalarType>::GetTriMeshData(
-              ropesF, ropesV, MOut.SolvedPos, Connectivity);
-
-          ComputeNormals(MOut.SolvedPos, Connectivity, FaceNormalsSolved,
-                         VertNormalsSolved);
-          //                std::vector<std::vector<int>> &Faces
-          //                SolvedPos
-          //                showSolved = true;
-          InitRopeMesh();
-        } else {
-          std::cerr << "Optimization failed." << std::endl;
-        }
-      } else {
-        std::cout << "No tenso structure to create ropes from" << endl;
-      }
+  ImGui::TextColored(GUISectionColor, "ROPES");
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputDouble("Max Poles", &MaxPoles, 0.0, 0.0, "%.3f");
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputDouble("Max connection force per Vert", &maxConnections, 0.0,
+                     0.0, "%.3f");
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputDouble("Connection Penalty", &connectionPenalty, 0.0, 0.0,
+                     "%.3f");
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputDouble("Max Height", &maxHeight, 0.0, 0.0, "%.3f");
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("max height of the poles, relative to the height of the tent (1 = its highest point)");
+  ImGui::SetNextItemWidth(80);
+  ImGui::InputDouble("Max Force Per Rope", &maxForcePerRope, 0.0, 0.0,
+                     "%.3f");
+  if (ImGui::TreeNode("Advanced##ropes")) {
+    if (UseSymmetry) {
+      ImGui::Checkbox("Symmetric", &ropesSymmetric);
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("ropes and poles on the half, mirrored (Max Poles on the whole)");
+      ImGui::SameLine();
     }
+    ImGui::Checkbox("From Above", &ropesFromAbove);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("ropes from the top of the poles down to the anchors (off: the first free height from the ground)");
+    ImGui::SameLine();
+    ImGui::Checkbox("Central Pole", &ropesCentralPole);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("a pole also in the middle of the bounding box, under the tent");
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputDouble("Stop Gap", &ropesStopGap, 0.0, 0.0, "%.2f");
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("stop when the optimality gap is below this (0.25 = 25%%)");
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputDouble("Stall Gap", &ropesStallGap, 0.0, 0.0, "%.2f");
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("stop also when the gap is below this and nothing improves for Stall Time");
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputDouble("Stall Time (s)", &ropesStallTime, 0.0, 0.0, "%.0f");
+    ropesStopGap = std::max(0.0, ropesStopGap);
+    ropesStallGap = std::max(ropesStopGap, ropesStallGap);
+    ropesStallTime = std::max(1.0, ropesStallTime);
+    ImGui::TreePop();
   }
+  if (ImGui::Button("Compute Ropes"))
+    ComputeRopes();
+
   ImGui::Separator();
-  if (ImGui::CollapsingHeader("Save")) {
-    if (ImGui::Button("SAVE ALL")) {
-      CreateOutputFolder();
-      SaveTargetMesh();
-      SavePatch();
-      SaveField();
-      SaveTensoStructure();
-      SaveScenario();
-      SaveSVG();
-      SaveStats();
-    }
-    // if (ImGui::Button("Save Mesh")) {
-    //   SaveMesh();
-    // }
-
-    // ImGui::SameLine();
-    // if (ImGui::Button("Save Field")) {
-    //   SaveField();
-    // }
-
-    // ImGui::SameLine();
-    // if (ImGui::Button("Save Features")) {
-    //   SaveFeatures();
-    // }
+  ImGui::TextColored(GUISectionColor, "SAVE");
+  if (ImGui::Button("SAVE ALL")) {
+    CreateOutputFolder();
+    SaveTargetMesh();
+    SavePatch();
+    SaveField();
+    SaveTensoStructure();
+    SaveScenario();
+    SaveSVG();
+    SaveStats();
   }
+
+  // debug: each step of the decomposition saved (./target_N.obj with the
+  // patches, ./membrane_N.obj with the membrane)
+  if (ImGui::TreeNode("Debug")) {
+    ImGui::Checkbox("Save Steps", &TCond.save_steps);
+    // (off: the prints of Batch Process in tenso_log.txt)
+    ImGui::Checkbox("Verbose Console", &verbose_console);
+    ImGui::TreePop();
+  }
+
+  // (the single steps, FIND FIELD / Decompose / Tenso Position / Make
+  // Developable / Make dev only map, are not in the interface: done by
+  // BATCH PROCESS)
   ImGui::End();
 }
+
 
 void GLDrawMeshUV() {
   int display_w, display_h;
@@ -2226,8 +3280,20 @@ int main(int argc, char *argv[]) {
     ImGui_ImplOpenGL2_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    // SetRenderBar();
+    // SetToolBar();
+    // (initial positions only the first time, then imgui.ini keeps them)
+    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
+    SetConditionsBar();
+    ImGui::SetNextWindowPos(ImVec2(10, 380), ImGuiCond_FirstUseEver);
+    SetToolsBar();
+    {
+      int WinW, WinH;
+      glfwGetWindowSize(window, &WinW, &WinH);
+      ImGui::SetNextWindowPos(ImVec2((float)WinW - 310, 10),
+                              ImGuiCond_FirstUseEver);
+    }
     SetRenderBar();
-    SetToolBar();
     // Rendering
     ImGui::Render();
 

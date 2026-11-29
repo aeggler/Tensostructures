@@ -16,6 +16,53 @@
 #include <memory>
 #include "igl/bounding_box_diagonal.h"
 using namespace std;
+
+// NEW: early stop of the rope optimization: Gurobi stops by itself at the
+// gap StopGap (MIPGap); this callback stops it also when the gap is already
+// below StallGap and nothing improved (best solution or bound, relative
+// change below StallImprove) for StallTime seconds
+class RopesStallCallback : public GRBCallback {
+public:
+  double StallGap = 0.30;
+  double StallTime = 30;
+  double StallImprove = 0.01;
+
+private:
+  double LastBest = GRB_INFINITY, LastBound = -GRB_INFINITY;
+  double LastChangeTime = 0;
+
+protected:
+  void callback() override {
+    try {
+      if (where != GRB_CB_MIP)
+        return;
+      double Best = getDoubleInfo(GRB_CB_MIP_OBJBST);
+      double Bound = getDoubleInfo(GRB_CB_MIP_OBJBND);
+      double Time = getDoubleInfo(GRB_CB_RUNTIME);
+      double Scale = std::max(1e-9, std::abs(Best));
+      bool Changed =
+          (LastBest >= GRB_INFINITY) ||
+          (std::abs(Best - LastBest) > StallImprove * Scale) ||
+          (std::abs(Bound - LastBound) > StallImprove * Scale);
+      if (Changed) {
+        LastBest = Best;
+        LastBound = Bound;
+        LastChangeTime = Time;
+        return;
+      }
+      if (Best >= GRB_INFINITY)
+        return; // (no solution yet)
+      double Gap = std::abs(Best - Bound) / Scale;
+      if ((Gap <= StallGap) && ((Time - LastChangeTime) >= StallTime)) {
+        std::cout << "ropes: stopped, gap " << 100 * Gap << "% and no improvement for "
+                  << Time - LastChangeTime << " s" << std::endl;
+        GRBCallback::abort(); // (not std::abort)
+      }
+    } catch (...) {
+    }
+  }
+};
+
 class BoundaryNormalOptimization {
 public:
     BoundaryNormalOptimization(
@@ -27,7 +74,16 @@ public:
             double max_connections_per_vertex ,
             double connection_penalty   // Penalty for each connection to minimize connections
             , double maxForcePerRope,
-            double maxHeight
+            double maxHeight,
+            // NEW: a pole in the middle of the bbox (under the tent), and the
+            // ropes from the top of the poles down to the anchors
+            bool use_central_pole = false,
+            bool ropes_from_above = true,
+            // NEW: symmetric ropes, only the half space N.p >= D (anchors and
+            // poles); the caller mirrors the result
+            bool use_half = false,
+            Eigen::Vector3d half_n = Eigen::Vector3d(1, 0, 0),
+            double half_d = 0
     ) :
             V_(V),
             F_(F),
@@ -37,21 +93,55 @@ public:
             restLengths_(restLengths),
             max_NumberOf_boundary_points_(max_boundary_points),
             max_connections_per_vertex_(max_connections_per_vertex),
-            connection_penalty_(connection_penalty) {
+            connection_penalty_(connection_penalty),
+            UseCentralPole_(use_central_pole),
+            RopesFromAbove_(ropes_from_above),
+            UseHalf_(use_half), HalfN_(half_n.normalized()), HalfD_(half_d) {
         std::cout<<"starting the init "<<F_.rows()<<std::endl;
         // Extract the boundary loop
         std::vector<std::vector<int>> boundary;
         igl::boundary_loop(F_, boundary);
         double BBdiag = igl::bounding_box_diagonal(V_);
-        maxHeight*= BBdiag;
+        // maxHeight*= BBdiag;
+        // (the parameter was scaled, not the member: maxHeight_ stayed the
+        // absolute value of the interface, the bounds of the heights depended
+        // on the size of the mesh; now Max Height is a fraction of the
+        // diagonal above the lowest point of the mesh)
+        BBDiag_ = BBdiag;
+        BaseZ_ = V_.col(2).minCoeff();
+        // maxHeight_ = BaseZ_ + maxHeight * BBdiag;
+        // (fraction of the diagonal: poles too short, under the tent)
+        // maxHeight_ = maxHeight;
+        // (absolute z, as the original: 50 on a mesh of diagonal 5 sends all
+        // the ropes to the sky; depends on the size of the model)
+        // now relative to the height of the tent: 1 = the highest point of
+        // the membrane, 1.25 = a quarter more
+        double TopZ = V_.col(2).maxCoeff();
+        maxHeight_ = BaseZ_ + maxHeight * (TopZ - BaseZ_);
+        // (length unit of the fixed steps / margins, 1 for a diagonal of 500)
+        Unit_ = BBdiag / 500.0;
 
         // Convert boundary to a sequence of 3D points
         std::vector<int> alsoOnBound;
         boundary_points_.clear();
         std::cout<<"before clearing the boundary points "<<boundary.size()<<std::endl;
         std::cout<<vertices_of_interest_.size()<<std::endl;
+        // (half space: tolerance at the size of the mesh)
+        HalfTol_ = 1e-4 * BBdiag;
+        if (UseHalf_) {
+            std::vector<int> HalfVert;
+            for (int v : vertices_of_interest_)
+                if (InHalf(V_.row(v).transpose()))
+                    HalfVert.push_back(v);
+            std::cout << "ropes: symmetric, " << HalfVert.size() << " of "
+                      << vertices_of_interest_.size() << " anchors on the half" << std::endl;
+            vertices_of_interest_ = HalfVert;
+        }
         for (int i = 0; i < boundary.size(); i++) {
             for(int j = 0; j < boundary[i].size(); j++) {
+                // (symmetric: only the poles on the half)
+                if (UseHalf_ && !InHalf(V_.row(boundary[i][j]).transpose()))
+                    continue;
                 boundary_points_.push_back(V_.row(boundary[i][j]));
                 if (std::find(vertices_of_interest_.begin(), vertices_of_interest_.end(), boundary[i][j]) != vertices_of_interest_.end()) {
                     // boundary[i][j] is in vertices_of_interest_
@@ -68,8 +158,13 @@ public:
         VectorXd middle = VectorXd::Zero(3);
         middle(0) = (maxX + minX)/2; // 173./2;
         middle(1) = (maxY + minY)/2; //225./2;
-        middle(2) = -94.7724;
-        boundary_points_.push_back(middle);
+        // middle(2) = -94.7724;
+        // (z of one specific model; replaced by the height anyway)
+        middle(2) = BaseZ_;
+        // boundary_points_.push_back(middle);
+        // (the middle pole is under the tent: optional, off by default)
+        if (UseCentralPole_)
+            boundary_points_.push_back(middle);
 
 
         std::cout<<"Boundary points: "<<boundary_points_.size()<<std::endl;
@@ -134,7 +229,10 @@ public:
 
         // precompute the heights for each vertex boundary poiunt pair
 //        minHeightsPerVertPerPole = computeAllMinHeights(V_.col(2).minCoeff()-10,maxHeight_);
-        computeAllRanges(V_.col(2).minCoeff()-10,maxHeight_, minHeightsPerVertPerPole, maxHeightsPerVertPerPole);
+        // computeAllRanges(V_.col(2).minCoeff()-10,maxHeight_, minHeightsPerVertPerPole, maxHeightsPerVertPerPole);
+        // (margin of 10 units at the size of the mesh)
+        computeAllRanges(BaseZ_ - 10 * Unit_, maxHeight_,
+                         minHeightsPerVertPerPole, maxHeightsPerVertPerPole);
         cout<<"finished computing the ranges "<<boundary_points_.size()<<endl;
         poleHeights = computePoleHeights(boundary_points_.size() );
         cout<<"finished computing the min heights"<<endl;
@@ -154,7 +252,10 @@ public:
         double epsilon = 1e-3;
         cout<<numPoles<<" num Poles and max height "<<maxHeight_<<endl;
 
-        for(int i =0 ; i<numPoles-1; i++){
+        // for(int i =0 ; i<numPoles-1; i++){
+        // (the last one is the middle pole only if there)
+        int NumBorderPoles = UseCentralPole_ ? numPoles - 1 : numPoles;
+        for(int i =0 ; i<NumBorderPoles; i++){
 //            cout<<numPoles<<" pole point "<<i<<endl;
 //            return maxPoleHeight;
             Eigen::Vector3d pole_point = boundary_points_[i];
@@ -295,7 +396,13 @@ public:
             const igl::AABB<Eigen::MatrixXd, 3>& tree,
             int vertIdx, int poleIdx,
             double h_min, double h_max,
-            double step = 1., double epsilon = 1e-6) {
+            double step = -1, double epsilon = -1) {
+        // (step 1 and epsilon 1e-6 absolute before: relative to the size now)
+        // (at most 500 heights tested on the range)
+        if (step <= 0)
+            step = std::max(Unit_, (h_max - h_min) / 500.0);
+        if (epsilon <= 0)
+            epsilon = 1e-5 * BBDiag_;
 
         std::vector<std::pair<double, double>> valid_ranges;
         bool in_valid_range = false;
@@ -310,14 +417,23 @@ public:
 
 //            std::vector<igl::Hit> hits;
 //            bool found = ray_mesh_intersect(source, dir.normalized(), V_, F_, hits);
-            vector<double> hitsV;
-            findRayMeshIntersections(source, dir.normalized(), V_, F_, hitsV);
+            // vector<double> hitsV;
+            // findRayMeshIntersections(source, dir.normalized(), V_, F_, hitsV);
+            // bool intersects = false;
+            // for (const auto& hit : hitsV) {
+            //     if (hit < dir.norm() && hit > epsilon) {
+            //         intersects = true;
+            //         break;
+            //     }
+            // }
+            // (all the faces tested for each height: the first hit after
+            // epsilon with the AABB tree, same result)
             bool intersects = false;
-            for (const auto& hit : hitsV) {
-                if (hit < dir.norm() && hit > epsilon) {
-                    intersects = true;
-                    break;
-                }
+            {
+                Eigen::RowVector3d d = dir.normalized();
+                igl::Hit hit;
+                if (tree.intersect_ray(V_, F_, source, d, epsilon, hit))
+                    intersects = (hit.t < dir.norm());
             }
 
             if (!intersects) {
@@ -337,12 +453,38 @@ public:
             valid_ranges.push_back({range_start, h_max});
         }
 
-        // Return the *first* valid range found, or {-1, -1} if none
-        if (!valid_ranges.empty()) {
-            return valid_ranges.front();
-        } else {
+        // // Return the *first* valid range found, or {-1, -1} if none
+        // if (!valid_ranges.empty()) {
+        //     return valid_ranges.front();
+        // } else {
+        //     return { -1, -1 };
+        // }
+        // (the search starts below the lowest point: the first free range was
+        // often under the ground, below the lower bound of the heights, no
+        // solution; now the first range above the ground, cut at the ground)
+        if (!RopesFromAbove_) {
+            for (const std::pair<double, double> &R : valid_ranges) {
+                if (R.second < BaseZ_)
+                    continue;
+                if (R.first > h_max)
+                    break;
+                return {std::max(R.first, BaseZ_), R.second};
+            }
             return { -1, -1 };
         }
+        // (the first free range from below is usually under the membrane:
+        // pole tip low and the rope going up to the anchor; the highest free
+        // range above the anchor instead, rope from the pole top down)
+        double LowZ = std::max(BaseZ_, vertPos(2));
+        for (int r = (int)valid_ranges.size() - 1; r >= 0; r--) {
+            const std::pair<double, double> &R = valid_ranges[r];
+            if (R.second < LowZ)
+                break;
+            if (R.first > h_max)
+                continue;
+            return {std::max(R.first, LowZ), std::min(R.second, h_max)};
+        }
+        return { -1, -1 };
     }
 
     void computeAllRanges(double h_min, double h_max, Eigen::MatrixXd& minHeightsPerVertPerPole_, Eigen::MatrixXd& maxHeightsPerVertPerPole_){
@@ -494,10 +636,13 @@ public:
             }
 
             double nonValue =-2*( V_.col(2).minCoeff()-10);
+            int NumBlocked = 0;
             // gen constraint that we have at least the computed value
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
                 for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
-                    for(int k = 0 ; k<maxVal; k++){
+                    // for(int k = 0 ; k<maxVal; k++){
+                    // (the last pole, the middle one, was skipped)
+                    for(int k = 0 ; k<=maxVal; k++){
                         double minH = minHeightsPerVertPerPole(i, k);
                         double maxH = maxHeightsPerVertPerPole(i, k);
 //                        if (minH == nonValue )
@@ -505,6 +650,20 @@ public:
 //                            model.addConstr(s_index_indicators[j][k] == 0, "min_height_" + std::to_string(i) + "_" + std::to_string(j));
 //                            continue;
 //                        }
+                        // OLD: for a pole with no free line to vertex i the range was
+                        // the fake value -2*h_min (above Max Height, or below the
+                        // lowest point) and the height had to be in it even if the
+                        // rope was not used: a pole was possible only if visible by
+                        // ALL the vertices, often none, no solution. Now such a
+                        // pole only forbids that rope (force 0).
+                        bool Blocked = (minH == nonValue) || (maxH < minH) ||
+                                       (minH > poleHeights[k]) ||
+                                       (minH > maxHeight_);
+                        if (Blocked) {
+                            model.addGenConstrIndicator(s_index_indicators[j][k], 1, use_connection[i][j] <= 0, "blocked_" + std::to_string(i) + "_" + std::to_string(j) + "_" + std::to_string(k));
+                            NumBlocked++;
+                            continue;
+                        }
                         // Add constraint that h_vars[i][j] is less than the maximum height
                         model.addGenConstrIndicator(s_index_indicators[j][k], 1, h_vars[i][j] >= minH, "max_height_" + std::to_string(i) + "_" + std::to_string(j));
                         model.addGenConstrIndicator(s_index_indicators[j][k], 1, h_vars[i][j] <= maxH, "max_height_" + std::to_string(i) + "_" + std::to_string(j));
@@ -525,15 +684,37 @@ public:
 
 //                 Ensure at least one connection per vertex
 // possible source of issues
-                model.addConstr(sum_connections >= 0.001, "min_conn_" + std::to_string(i));
+                // model.addConstr(sum_connections >= 0.001, "min_conn_" + std::to_string(i));
+                // (a vertex that sees no pole can have no rope: required only
+                // where possible, otherwise no solution at all)
+                bool AnyPole = false;
+                for (int k = 0; k <= maxVal; k++) {
+                    double minH = minHeightsPerVertPerPole(i, k);
+                    double maxH = maxHeightsPerVertPerPole(i, k);
+                    if ((minH != nonValue) && (maxH >= minH) &&
+                        (minH <= poleHeights[k]) && (minH <= maxHeight_))
+                        AnyPole = true;
+                }
+                if (AnyPole)
+                    model.addConstr(sum_connections >= 0.001, "min_conn_" + std::to_string(i));
+                else
+                    std::cout << "WARNING: ropes: anchor " << vertices_of_interest_[i]
+                              << " sees no pole, left without rope" << std::endl;
             }
 
 
             // the objective: each used connection comes with a small penalty
             // the alignment with the normal has to be maximized
 
+            std::cout << "ropes: " << NumBlocked << " (vertex, pole) pairs without a free line" << std::endl;
             // create a quadratic objective function
-            double upperBound = 100;
+            // double upperBound = 100;
+            // (the weighted sums of the coordinates are bounded by it: with
+            // coordinates of hundreds no solution; now from the size of the
+            // problem: coordinates x force x number of poles, plus the force)
+            double MaxCoord = std::max(V_.cwiseAbs().maxCoeff(), std::abs(maxHeight_));
+            double MaxTension = (tensionForcePerVert.size() > 0) ? tensionForcePerVert.cwiseAbs().maxCoeff() : 0;
+            double upperBound = 2 * (MaxCoord + 1) * maxForcePerRope_ * max_NumberOf_boundary_points_ + MaxTension + 1;
             GRBQuadExpr objective = 0.0;
             cout<<"using connection penalty "<<connection_penalty_<<endl;
             for (size_t i = 0; i < vertices_of_interest_.size(); i++) {
@@ -626,7 +807,13 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
 
             model.set(GRB_IntParam_OutputFlag, 1);      // Show output
             model.set(GRB_IntParam_NonConvex, 2);       // Allow non-convex quadratic optimization
-            model.set(GRB_DoubleParam_MIPGap, 0.05);       // Set MIP gap tolerance
+            // model.set(GRB_DoubleParam_MIPGap, 0.05);       // Set MIP gap tolerance
+            // (stop at StopGap, and earlier if stalled below StallGap)
+            model.set(GRB_DoubleParam_MIPGap, StopGap);
+            RopesStallCallback StallCB;
+            StallCB.StallGap = StallGap;
+            StallCB.StallTime = StallTime;
+            model.setCallback(&StallCB);
             model.set(GRB_IntParam_MIPFocus, 1);        // Focus on finding feasible solutions
             model.set(GRB_DoubleParam_TimeLimit, 300);  // Set time limit to 5 minutes
 
@@ -634,8 +821,17 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
             model.optimize();
 
             // Check if optimization was successful
-            if (model.get(GRB_IntAttr_Status) == GRB_OPTIMAL ||
-                model.get(GRB_IntAttr_Status) == GRB_TIME_LIMIT) {
+            // if (model.get(GRB_IntAttr_Status) == GRB_OPTIMAL ||
+            //     model.get(GRB_IntAttr_Status) == GRB_TIME_LIMIT) {
+            // (at the time limit with no solution the values are not there:
+            // exception, reported as a Gurobi error)
+            int Status = model.get(GRB_IntAttr_Status);
+            if (Status == GRB_INFEASIBLE || Status == GRB_INF_OR_UNBD)
+                std::cerr << "ropes: the model is infeasible (no pole position works for all the anchors with these Max Poles / Max Height / Max Force)" << std::endl;
+            // (GRB_INTERRUPTED: stopped by the stall callback)
+            if (((Status == GRB_OPTIMAL) || (Status == GRB_TIME_LIMIT) ||
+                 (Status == GRB_INTERRUPTED)) &&
+                (model.get(GRB_IntAttr_SolCount) > 0)) {
                 // Store results
                 boundary_params_.clear();
                 for (int i = 0; i < max_NumberOf_boundary_points_; i++) {
@@ -649,7 +845,10 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
                     for (int j = 0; j < max_NumberOf_boundary_points_; j++) {
                         heights_[i][j] = h_vars[i][j].get(GRB_DoubleAttr_X);
                         connection_status_[i][j] = use_connection[i][j].get(GRB_DoubleAttr_X);//(use_connection[i][j].get(GRB_DoubleAttr_X) > 0.5);
-                        if(connection_status_[i][j] < 1e-3){
+                        // if(connection_status_[i][j] < 1e-3){
+                        // (the minimum force of a vertex is 1e-3: with the
+                        // rounding of the solver some ropes were dropped)
+                        if(connection_status_[i][j] < 1e-4){
                             connection_status_[i][j] = 0;
                         }
                     }
@@ -757,7 +956,9 @@ cout<<"using norm align weight "<<normAlignWeight_<<endl;
      // create vertices for lamp posts
      for(int i = 0 ; i<boundary_params_.size(); i++){
          int vertIdx = boundary_params_[i];
-         Geo::Point3<double> lampPostVertGround(boundary_points_[vertIdx](0), boundary_points_[vertIdx](1), 0);
+         // Geo::Point3<double> lampPostVertGround(boundary_points_[vertIdx](0), boundary_points_[vertIdx](1), 0);
+         // (ground at the lowest point of the mesh, not at z = 0)
+         Geo::Point3<double> lampPostVertGround(boundary_points_[vertIdx](0), boundary_points_[vertIdx](1), BaseZ_);
          Geo::Point3<double> lampPostVertHigh(boundary_points_[vertIdx](0), boundary_points_[vertIdx](1), maxLampPostHeight[i]);
          lampPostVert[2*i] = lampPostVertGround;
          lampPostVert[2*i+1] = lampPostVertHigh;
@@ -792,6 +993,23 @@ const std::vector<double>& getBoundaryParams() const {
     double normAlignWeight_;               // Weight for normal alignment
     double maxForcePerRope_;              // Maximum force per rope
     double maxHeight_;
+public:
+    // NEW: stop criteria of the optimization (MIP gap; stall below StallGap
+    // for StallTime seconds)
+    double StopGap = 0.25;
+    double StallGap = 0.30;
+    double StallTime = 30;
+private:
+    // NEW: size of the mesh
+    double BBDiag_ = 1, BaseZ_ = 0, Unit_ = 1;
+    bool UseCentralPole_ = false;
+    bool RopesFromAbove_ = true;
+    bool UseHalf_ = false;
+    Eigen::Vector3d HalfN_ = Eigen::Vector3d(1, 0, 0);
+    double HalfD_ = 0, HalfTol_ = 0;
+    bool InHalf(const Eigen::Vector3d &P) const {
+        return (HalfN_.dot(P) - HalfD_) >= -HalfTol_;
+    }
     // Precomputed data
     std::vector<Eigen::Vector3d> boundary_points_;  // Points on the boundary loop
     Eigen::MatrixXd N_;                             // Vertex normals

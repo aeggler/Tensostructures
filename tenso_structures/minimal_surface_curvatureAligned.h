@@ -1,6 +1,7 @@
 #ifndef LIBIGL_EXAMPLE_PROJECT_MINIMAL_SURFACE_CURVATUREALIGNED_H
 #define LIBIGL_EXAMPLE_PROJECT_MINIMAL_SURFACE_CURVATUREALIGNED_H
 
+#include "progress_log.h"
 #include "cotangent.h"
 #include "point3.h"
 #include <cassert>
@@ -379,6 +380,12 @@ template <class ScalarType> class MinimalSurfaceSolverCurvAligned {
 public:
     ScalarType MinSolutionGap;
     ScalarType TimeLimit;
+    // NEW: Gurobi threads (0: Gurobi decides, all the cores; before 2)
+    int Threads = 0;
+    // NEW (warm start): positions of the anchors of the previous solve; the
+    // closest boundary vertices are given to Gurobi as starting anchors (only
+    // the start: same model, same optimum)
+    std::vector<Geo::Point3<ScalarType>> WarmAnchorPos;
     ScalarType SmoothVal = 5;
     bool removeDistanceThereshold = true;
     enum SubSampleMode { SS_Interval, SS_Logaritmic, SS_Balanced };
@@ -540,6 +547,27 @@ private:
             VertLaplW[IndexV1].push_back(std::pair<int, ScalarType>(IndexV0, 1));
         }
         cout << "STEP 4" << endl;
+
+        // FIX: the cotangent weights are negative for obtuse angles: on very
+        // obtuse or degenerate triangles the sum around a vertex can be <= 0
+        // (or NaN), and the assert SumW > 0 failed. For those vertices only,
+        // uniform weights (the other vertices are unchanged)
+        int NumUniform = 0;
+        for (size_t i = 0; i < VertLaplW.size(); i++) {
+            ScalarType SumW = 0;
+            for (size_t n = 0; n < VertLaplW[i].size(); n++)
+                SumW += VertLaplW[i][n].second;
+            if (SumW > 1e-12)
+                continue;
+            for (size_t n = 0; n < VertLaplW[i].size(); n++)
+                VertLaplW[i][n].second = 1;
+            NumUniform++;
+        }
+        if (NumUniform > 0)
+            cout << "WARNING: " << NumUniform
+                 << " vertices with non positive cotangent weights (obtuse or "
+                    "degenerate triangles): uniform weights there"
+                 << endl;
     }
 
     void InitEdgeIdx() {
@@ -587,6 +615,24 @@ private:
         IWeights.clear();
         f.clear();
     }
+    // NEW: indicator constraint "anchor of IndexV == BinVal -> Expr Sense Rhs".
+    // In the second iteration the anchors are fixed (fixedVert): the
+    // constraint is added as a plain one when active, skipped otherwise (same
+    // model, but continuous: before Gurobi kept binaries and indicators, and
+    // on large meshes the barrier failed and the time limit was reached
+    // without any solution)
+    void AddIndicator(GRBModel &model, int IndexV, GRBVar &BVar, int BinVal,
+                      const GRBLinExpr &Expr, char Sense, double Rhs,
+                      const std::string &Name) {
+        if (secondIterationOpt) {
+            assert(IndexV < fixedVert.size());
+            if (fixedVert(IndexV) == BinVal)
+                model.addConstr(Expr, Sense, Rhs, Name);
+            return;
+        }
+        model.addGenConstrIndicator(BVar, BinVal, Expr, Sense, Rhs, Name);
+    }
+
     void keepFixedPointPositionInFirstIterationConstraint(GRBModel &model){
 //        cout<<"keep fixed point position in first iteration constraint"<<endl;
         for (auto i : boundarySet) { // iterate over full indices, get limited ones
@@ -598,7 +644,10 @@ private:
 //                cout<<fullToBoundIdx[idxV]<<" fullToBoundIdx "<<endl;
                 ScalarType CurrVal = VertPosTarget[idxV].V(j);
 
-                model.addGenConstrIndicator(b[fullToBoundIdx[idxV]], 1, x[idx]== CurrVal, "keep_pos" + std::to_string(i) + "_" + std::to_string(j));
+                // model.addGenConstrIndicator(b[fullToBoundIdx[idxV]], 1, x[idx]== CurrVal, "keep_pos" + std::to_string(i) + "_" + std::to_string(j));
+                AddIndicator(model, idxV, b[fullToBoundIdx[idxV]], 1, x[idx],
+                             GRB_EQUAL, CurrVal,
+                             "keep_pos" + std::to_string(i) + "_" + std::to_string(j));
             }
         }
 
@@ -727,8 +776,15 @@ private:
                 assert(i < fixedVert.size());
                 assert(fixedVert(i) == 0 || fixedVert(i) == 1);
 
+                // b[fullToBoundIdx[i]] =
+                //         model.addVar(fixedVert(i), fixedVert(i), fixedVert(i), GRB_BINARY,
+                //                      "b_" + std::to_string(i));
+                // (the anchors are already decided: a fixed continuous
+                // variable, no integer variable in the model; the indicator
+                // constraints on it are added as plain constraints, see
+                // AddIndicator)
                 b[fullToBoundIdx[i]] =
-                        model.addVar(fixedVert(i), fixedVert(i), fixedVert(i), GRB_BINARY,
+                        model.addVar(fixedVert(i), fixedVert(i), fixedVert(i), GRB_CONTINUOUS,
                                      "b_" + std::to_string(i));
 
             } else if ((cornerSet.find(i) != cornerSet.end()) ||
@@ -748,6 +804,43 @@ private:
                 b[fullToBoundIdx[i]] =
                         model.addVar(0.0, 0.0, 0., GRB_BINARY, "b_" + std::to_string(i));
             }
+        }
+
+        // NEW (warm start): the anchors of the previous solve as start (the
+        // closest boundary vertex to each of them); consistent with the
+        // bounds: forced anchors 1, excluded vertices 0
+        if ((!secondIterationOpt) && (!WarmAnchorPos.empty())) {
+            std::set<int> WarmV;
+            for (size_t k = 0; k < WarmAnchorPos.size(); k++) {
+                int BestV = -1;
+                ScalarType BestD = std::numeric_limits<ScalarType>::max();
+                for (auto i : boundarySet) {
+                    ScalarType D = (VertPos[i] - WarmAnchorPos[k]).Norm();
+                    if (D < BestD) {
+                        BestD = D;
+                        BestV = i;
+                    }
+                }
+                if (BestV >= 0)
+                    WarmV.insert(BestV);
+            }
+            model.update();
+            int NumStart = 0;
+            for (auto i : boundarySet) {
+                double StartVal = 0;
+                if ((cornerSet.find(i) != cornerSet.end()) ||
+                    (std::find(manualFixed.begin(), manualFixed.end(), i) !=
+                     manualFixed.end()))
+                    StartVal = 1;
+                else if ((std::find(FixCandidates.begin(), FixCandidates.end(),
+                                    i) != FixCandidates.end()) &&
+                         (WarmV.count(i) > 0))
+                    StartVal = 1;
+                b[fullToBoundIdx[i]].set(GRB_DoubleAttr_Start, StartVal);
+                NumStart += (StartVal > 0.5);
+            }
+            std::cout << "warm start: " << NumStart << " starting anchors"
+                      << std::endl;
         }
     }
 
@@ -928,7 +1021,9 @@ private:
         //   model.set(GRB_DoubleParam_MIPGapAbs, 10); // Absolute gap
         model.set(GRB_DoubleParam_TimeLimit, TimeLimit);
         model.set(GRB_IntParam_MIPFocus, 2);
-        int threads = 2;
+        // int threads = 2;
+        // (was hardcoded to 2 threads of 15 available)
+        int threads = Threads;
         model.set(GRB_IntParam_Threads, threads); // Use 4 threads
         //   model.set(GRB_IntParam_Cuts, 2); // Moderate cut aggressiveness
         //   model.set(GRB_IntParam_NodeMethod, 2);
@@ -983,6 +1078,10 @@ private:
         try {
             GRBEnv env = GRBEnv(true);
             env.set("LogFile", "minimalsurf.log");
+            // (quiet Batch Process, std::cout redirected: the Gurobi log only
+            // in minimalsurf.log, not on the console)
+            if (std::cout.rdbuf() != TensoLog::ConsoleBuf())
+                env.set("LogToConsole", "0");
             env.start();
 
             GRBModel model = GRBModel(env);
@@ -1048,9 +1147,12 @@ private:
                     // neighbours plus a tolerance variable
                     // if boundary then only for the interpolated, ie b==0
                     if (boundarySet.find(IndexV) != boundarySet.end()) {
-                        model.addGenConstrIndicator(b[fullToBoundIdx[IndexV]], 0,
-                                                    x[IndexVar] - avgExpr + d[IndexVar],
-                                                    GRB_EQUAL, 0.0, "indicator_constraint");
+                        // model.addGenConstrIndicator(b[fullToBoundIdx[IndexV]], 0,
+                        //                             x[IndexVar] - avgExpr + d[IndexVar],
+                        //                             GRB_EQUAL, 0.0, "indicator_constraint");
+                        AddIndicator(model, IndexV, b[fullToBoundIdx[IndexV]], 0,
+                                     x[IndexVar] - avgExpr + d[IndexVar],
+                                     GRB_EQUAL, 0.0, "indicator_constraint");
                     } else { // not a boundary therefore always interpolate
                         model.addConstr(x[IndexVar] - avgExpr + d[IndexVar], GRB_EQUAL, 0.0,
                                         "indicator_constraint");
@@ -1071,9 +1173,17 @@ private:
                         // get the currnet component of its rest position
                         ScalarType RestPos = VertPos[IndexV].V(c);
                         // add the constraint
-                        model.addGenConstrIndicator(
-                                b[IndexV], 1, x[IndexVar], GRB_EQUAL, RestPos,
-                                "fixed_constraint" + std::to_string(IndexVar));
+                        // model.addGenConstrIndicator(
+                        //         b[IndexV], 1, x[IndexVar], GRB_EQUAL, RestPos,
+                        //         "fixed_constraint" + std::to_string(IndexVar));
+                        // (b has one variable per boundary vertex: indexed by
+                        // fullToBoundIdx, only the boundary vertices can be
+                        // anchors)
+                        if (boundarySet.find(IndexV) == boundarySet.end())
+                            continue;
+                        AddIndicator(model, IndexV, b[fullToBoundIdx[IndexV]], 1,
+                                     x[IndexVar], GRB_EQUAL, RestPos,
+                                     "fixed_constraint" + std::to_string(IndexVar));
                     }
                 }
             }
@@ -1100,13 +1210,16 @@ private:
 
             // SET THE CONSTRAINTS THAT
             // THE MINIMAL ANCHOR
-            if (MinAnchor > 0) {
+            // (in the second iteration the anchors are fixed: the number of
+            // anchors is a constant, the two constraints could only make the
+            // model infeasible)
+            if ((MinAnchor > 0) && (!secondIterationOpt)) {
                 GRBLinExpr fixExpr = 0.0;
                 for (int i = 0; i < boundarySet.size(); i++)
                     fixExpr += b[i];
                 model.addConstr(fixExpr >= MinAnchor, "Minimal Fix");
             }
-            if (MaxAnchor > -1) {
+            if ((MaxAnchor > -1) && (!secondIterationOpt)) {
 
                 GRBLinExpr fixExpr = 0.0;
                 for (int i = 0; i < boundarySet.size(); i++)
@@ -1234,6 +1347,12 @@ public:
                                                    _nonTensileF, _nonTensileV);
         //    _cornerSet = cornerSet;
         _boundarySet = boundarySet;
+        // the anchors were added to the ones of the previous solves, never
+        // cleared: anchors of other meshes (the half, the decomposition steps,
+        // a previous Batch Process) given to the simulation, wrong vertices
+        // pulled to their position and, when their index is out of the mesh,
+        // crash in PBD (V_initial.row(i), Eigen Block assert); from scratch now
+        _anchorVert.clear();
         for (int i = 0; i < Fixed.size(); i++) {
             _anchorVert.insert(Fixed[i]);
         }
@@ -1257,9 +1376,17 @@ public:
         _totalAnchorInObjFunction = totalAnchorInObjFunction;
         _totalDistortionErrorInObjFunction = totalDistortionErrorInObjFunction;
         _totalDErrorInObjFunction = totalDErrorInObjFunction;
+        // missing return (undefined behaviour with -O3)
+        return true;
     }
 
 
+
+    // NEW: the positions given to the simulation (getDataForSimulation), e.g.
+    // the ones of the first step when the second one is not solved
+    void SetSolvedPos(const std::vector<Geo::Point3<ScalarType>> &_SolvedPos) {
+        SolvedPos = _SolvedPos;
+    }
 
     bool SolvePositionsOnly(std::vector<int> &_Fixed, // input!!!
                             std::vector<Geo::Point3<ScalarType>> &_SolvedPos,

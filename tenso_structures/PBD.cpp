@@ -97,7 +97,8 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
                 currentStretch(i, j) = 0;
                 continue;
             }
-          assert(restLengths(i, j) > 1e-5) ;
+          // assert(restLengths(i, j) > 1e-5) ;
+          assert(restLengths(i, j) > 0);
           // consistent computation with mapping computation
           // centered around 1 if no stretch-> 0
           currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) - 1;
@@ -129,7 +130,9 @@ double PBD::analyzeDistortion(double maxAllowed_AverageStretch,
   //        MatrixXd nonTensileVcurr = nonTensileV;// getNonTensileV();
   igl::point_mesh_squared_distance(V, nonTensileV, F, squareD, I, C);
 // cout<<"point mesh squared distance done"<<endl;
-  double maxDist = squareD.maxCoeff();
+  // double maxDist = squareD.maxCoeff();
+  // (squared distances: compared with a distance)
+  double maxDist = std::sqrt(squareD.maxCoeff());
   double distSum = squareD.sum();
 
   bool distanceThereshold = maxDist<maxAllowed_DistanceFromPosition;
@@ -149,6 +152,7 @@ void PBD::edgeLengthsUpdate(int globIteration) {
 //  igl::writeOBJ("currentLengths.obj", V, F);
   restLengths.setZero();
   std::vector<double> relDistortionsVec;
+  int NumNonManifoldEdges = 0;
   for (int i = 0; i < numPatches; i++) {
     std::map<int, int> mapPatchToFull;
     MatrixXd edgeLengths2D;
@@ -166,33 +170,42 @@ void PBD::edgeLengthsUpdate(int globIteration) {
                edgeToBothFaces.end());
 
         std::vector<pair<int, int>> faces = edgeToBothFaces[make_pair(v0, v1)];
-        bool globalBound =
-            (globalBoundary.contains(v0) && globalBoundary.contains(v1));
-        if(globalBound){// check if the vertices are one after the other, if there is a corner in between it is not a boundary edge
-            int bgOf1 = -1; int bgOf2 = -1;
-            for(int ii = 0; ii<globalBoundaryVector.size(); ii++){
-                if(globalBoundaryVector(ii) == v0 ){
-                    if(bgOf1 != -1){
-                        cout<<"ERROR: two global boundaries for one vertex "<<v0<<endl;
-                    }
-                    bgOf1 = ii;
-                }
-                if(globalBoundaryVector(ii) == v1 ){
-                    if(bgOf2 != -1){
-                        cout<<"ERROR: two global boundaries for one vertex "<<v1<<endl;
-                    }
-                    bgOf2 = ii;
-                }
-            }
+        // OLD: an edge was taken as global boundary when its two vertices were
+        // consecutive in globalBoundaryVector; with several boundary loops
+        // concatenated in that vector the closing edge of each loop was
+        // missed (and faces[1] read out of bounds) and a fake edge between
+        // two loops could be taken as boundary (one side of rest length left
+        // to zero). The boundary edges are the ones with a single face.
+        // bool globalBound =
+        //     (globalBoundary.contains(v0) && globalBoundary.contains(v1));
+        bool globalBound = (faces.size() == 1);
+        if (faces.size() > 2) NumNonManifoldEdges++;
+        // OLD check (consecutive vertices in globalBoundaryVector):
+        // if(globalBound){// check if the vertices are one after the other, if there is a corner in between it is not a boundary edge
+        // int bgOf1 = -1; int bgOf2 = -1;
+        // for(int ii = 0; ii<globalBoundaryVector.size(); ii++){
+        // if(globalBoundaryVector(ii) == v0 ){
+        // if(bgOf1 != -1){
+        // cout<<"ERROR: two global boundaries for one vertex "<<v0<<endl;
+        // }
+        // bgOf1 = ii;
+        // }
+        // if(globalBoundaryVector(ii) == v1 ){
+        // if(bgOf2 != -1){
+        // cout<<"ERROR: two global boundaries for one vertex "<<v1<<endl;
+        // }
+        // bgOf2 = ii;
+        // }
+        // }
 
-            if(abs(bgOf2-bgOf1)<=1|| abs(bgOf2-bgOf1) == globalBoundaryVector.size()-1){
-                //we are fine
+        // if(abs(bgOf2-bgOf1)<=1|| abs(bgOf2-bgOf1) == globalBoundaryVector.size()-1){
+        // //we are fine
 
-            }else{
-                // it is not a boundary edge
-                globalBound = false;
-            }
-        }
+        // }else{
+        // // it is not a boundary edge
+        // globalBound = false;
+        // }
+        // }
         pair<int, int> faceAndIndex1 = faces[0];
 
         assert(faceAndIndex1.first < currentLengths.rows() &&
@@ -228,6 +241,7 @@ void PBD::edgeLengthsUpdate(int globIteration) {
 //            cout<<i<<" rest length is "<<restLengths(faceAndIndex1.first, faceAndIndex1.second)<<" from face "<<faceAndIndex1.first<<" and edge index "<<faceAndIndex1.second<<endl;
 //          }
         if (!globalBound) {
+          assert(faces.size() >= 2);
           pair<int, int> faceAndIndex2 = faces[1];
           assert(faceAndIndex2.first < currentLengths.rows() && faceAndIndex2.second < 3);
           // wensure that full face first and index 2+1 and 2+2 are equal to v0 v1 , else we hav ea  mapping problem
@@ -247,6 +261,26 @@ void PBD::edgeLengthsUpdate(int globIteration) {
   }
 
 //  cout<<"rest lenght of 0, 0 is after patches loop  "<<restLengths(0, 0)<<endl;
+  if (NumNonManifoldEdges > 0)
+    cout << "WARNING: " << NumNonManifoldEdges
+         << " non manifold edges in the developable mesh" << endl;
+  // safety net: a rest length that is zero (edge never visited) or collapsed
+  // (degenerate triangle in the 2D map) would make the stretch constraints
+  // singular; it is replaced by the current 3D length of the edge
+  {
+    double AvgL = currentLengths.mean();
+    double MinRest = 1e-6 * AvgL;
+    int NumFixed = 0;
+    for (int f = 0; f < restLengths.rows(); f++)
+      for (int e = 0; e < 3; e++)
+        if (!(restLengths(f, e) > MinRest)) {
+          restLengths(f, e) = std::max(currentLengths(f, e), MinRest);
+          NumFixed++;
+        }
+    if (NumFixed > 0)
+      cout << "WARNING: " << NumFixed
+           << " degenerate rest lengths replaced by the 3D lengths" << endl;
+  }
   auto const count = static_cast<double>(relDistortionsVec.size());
   double avg =
       std::reduce(relDistortionsVec.begin(), relDistortionsVec.end()) / count;
@@ -261,6 +295,60 @@ void PBD::edgeLengthsUpdate(int globIteration) {
 
   vel = MatrixXd::Zero(numVert, 3); // clear velocity due to new directions
 }
+// DEBUG: when the free boundary LSCM fails on a patch, the patch (and the
+// whole mesh, for the context) are saved and the program exits; comment the
+// define to go on with the fallback guess (InitialGuess2D)
+// (off: uncomment to debug)
+// #define LSCM_FAIL_SAVE_AND_EXIT
+// (the LSCM with two fixed boundary vertices is now always used)
+
+// NEW: initial 2D guess of a patch when the free boundary LSCM fails (its
+// eigen solver fails the same way at every call). First LSCM with two
+// boundary vertices fixed (the first one and the farthest from it on the
+// boundary, at their 3D distance), then, if also that fails, the projection on
+// the best fitting plane. Only an initial guess: ARAP follows.
+static bool InitialGuess2D(const MatrixXd &V, const MatrixXi &F,
+                           MatrixXd &V_uv) {
+  std::vector<std::vector<int>> Loops;
+  igl::boundary_loop(F, Loops);
+  if ((Loops.size() > 0) && (Loops[0].size() >= 2)) {
+    // longest boundary loop
+    size_t Best = 0;
+    for (size_t l = 1; l < Loops.size(); l++)
+      if (Loops[l].size() > Loops[Best].size())
+        Best = l;
+    const std::vector<int> &L = Loops[Best];
+    int V0 = L[0], V1 = L[1];
+    double MaxD = -1;
+    for (size_t k = 1; k < L.size(); k++) {
+      double D = (V.row(L[k]) - V.row(V0)).norm();
+      if (D > MaxD) {
+        MaxD = D;
+        V1 = L[k];
+      }
+    }
+    if (MaxD > 0) {
+      Eigen::VectorXi b(2);
+      b << V0, V1;
+      Eigen::MatrixXd bc(2, 2);
+      bc << 0, 0, MaxD, 0;
+      if (igl::lscm(V, F, b, bc, V_uv) && V_uv.allFinite())
+        return true;
+    }
+  }
+  // projection on the best fitting plane
+  Eigen::RowVector3d C = V.colwise().mean();
+  Eigen::MatrixXd Q = V.rowwise() - C;
+  Eigen::Matrix3d Cov = Q.transpose() * Q;
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> ES(Cov);
+  // (eigenvalues in increasing order: the two largest span the plane)
+  Eigen::Vector3d U = ES.eigenvectors().col(2), W = ES.eigenvectors().col(1);
+  V_uv.resize(V.rows(), 2);
+  V_uv.col(0) = Q * U;
+  V_uv.col(1) = Q * W;
+  return false;
+}
+
 void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
                   MatrixXd &edgeLengths2D, MatrixXi &FpatchI) {
 
@@ -283,19 +371,76 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
   MatrixXd VpatchIMapped;
   if (globIteration == 1) {
     // first iteration, we need to run lscm to find initial guess
-    bool worked = igl::lscm(VpatchI, FpatchI, VpatchIMapped);
-    // ugly hack. I am sorry for this. But it is just the first iteration where
-    // we need an even so bad guess. I do not care as immediately after we will
-    // run arap
-    if (!worked) {
-      while (!worked) {
-        cout << "lscm failed, trying again" << endl;
-        worked = igl::lscm(VpatchI, FpatchI, VpatchIMapped);
-      }
-    }
+    // (the free boundary LSCM is spectral: igl::eigs looks for the 3 smallest
+    // eigenvalues, the first two are both zero, the translations, and on
+    // coincident eigenvalues eigs restarts in a loop without limit, "igl::eigs
+    // RESTART", or fails, "Failed to converge"; worse with more components)
+    // bool worked = igl::lscm(VpatchI, FpatchI, VpatchIMapped);
+    // // ugly hack. I am sorry for this. But it is just the first iteration where
+    // // we need an even so bad guess. I do not care as immediately after we will
+    // // run arap
+    // if (!worked) {
+    //   while (!worked) {
+    //     cout << "lscm failed, trying again" << endl;
+    //     worked = igl::lscm(VpatchI, FpatchI, VpatchIMapped);
+    //   }
+    // }
+    // VectorXi perIdxComponentTEst;
+    // cout << igl::facet_components(FpatchI, perIdxComponentTEst)
+    //      << " num components" << endl;
+
+    // the patch: components and boundary loops
     VectorXi perIdxComponentTEst;
-    cout << igl::facet_components(FpatchI, perIdxComponentTEst)
-         << " num components" << endl;
+    int NumComp = igl::facet_components(FpatchI, perIdxComponentTEst);
+    std::vector<std::vector<int>> Loops;
+    igl::boundary_loop(FpatchI, Loops);
+    cout << NumComp << " num components, " << Loops.size()
+         << " boundary loops" << endl;
+
+    // as the original: the free boundary LSCM first (same result); if it
+    // fails, LSCM with two boundary vertices fixed (direct linear solve, no
+    // eigenvalues), then the plane projection; no retry loop
+    // (define PBD_PINNED_LSCM to skip the free boundary LSCM: faster, no
+    // "igl::eigs RESTART")
+    // bool pinned = true;
+    // #ifdef PBD_PINNED_LSCM
+    //     pinned = InitialGuess2D(VpatchI, FpatchI, VpatchIMapped);
+    // #else
+    //     if (!igl::lscm(VpatchI, FpatchI, VpatchIMapped)) {
+    //       cout << "lscm (free boundary) failed on patch " << i
+    //            << ": two fixed boundary vertices" << endl;
+    //       pinned = InitialGuess2D(VpatchI, FpatchI, VpatchIMapped);
+    //     }
+    // #endif
+    // (always the LSCM with two fixed vertices: for a disk the map is the
+    // same for any two fixed vertices up to a similarity, removed by the
+    // rescale and by ARAP; no eigenvalues, no "igl::eigs RESTART")
+    bool pinned = InitialGuess2D(VpatchI, FpatchI, VpatchIMapped);
+    bool worked = true;
+
+#ifdef LSCM_FAIL_SAVE_AND_EXIT
+    // DEBUG: a patch that is not a disk, or where the pinned LSCM fails, is
+    // saved (with the whole mesh) and the program exits
+    if ((NumComp != 1) || (Loops.size() != 1) || (!pinned)) {
+      std::string PatchFile = "lscm_failed_patch_" + std::to_string(i) + ".obj";
+      igl::writeOBJ(PatchFile, VpatchI, FpatchI);
+      igl::writeOBJ("lscm_failed_full_mesh.obj", V, F);
+      cout << "BAD PATCH " << i << " (" << FpatchI.rows() << " faces, "
+           << VpatchI.rows() << " vertices, " << NumComp << " components, "
+           << Loops.size() << " boundary loops, pinned lscm "
+           << (pinned ? "ok" : "FAILED") << "): saved " << PatchFile
+           << " and lscm_failed_full_mesh.obj, exiting" << endl;
+      exit(0);
+    }
+#endif
+    if (!pinned)
+      cout << "lscm failed on patch " << i
+           << ": initial guess by projection on the best plane" << endl;
+    // (ARAP fixes only the vertices of the first face: the other components
+    // are free)
+    if (NumComp > 1)
+      cout << "WARNING: patch " << i << " has " << NumComp << " components"
+           << endl;
     assert(worked);
     MatrixXd mappedEdgeLengths;
     igl::edge_lengths(VpatchIMapped, FpatchI, mappedEdgeLengths);
@@ -312,23 +457,47 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
 
 
     // Step 3: Setup ARAP
+  // OLD: the 3 vertices of face 0 were fixed at their positions in the
+  // initial guess; if that triangle is distorted in the guess (LSCM area
+  // scaling, or the map of the previous iteration while the 3D mesh moved)
+  // ARAP cannot fix it and the neighbours shrink or flip (2D / 3D edge
+  // ratio down to 0.04 on snail)
+  // igl::ARAPData arap_data;
+  // arap_data.max_iter = 50;             // Number of ARAP iterations
+  // Eigen::VectorXi vert_constraints(3); // No constraints
+  // vert_constraints(0) = FpatchI(0, 0);
+  // vert_constraints(1) = FpatchI(0, 1);
+  // vert_constraints(2) = FpatchI(0, 2);
+  // // ARAP works in 2D
+  // int dim = 2;
+  // igl::arap_precomputation(VpatchI, FpatchI, dim, vert_constraints, arap_data);
+  //
+  // // Step 4: Run ARAP solver
+  // MatrixXd vert_pos(3, 2);
+  // vert_pos.row(0) = VpatchIMapped.row(FpatchI(0, 0));
+  // vert_pos.row(1) = VpatchIMapped.row(FpatchI(0, 1));
+  // vert_pos.row(2) = VpatchIMapped.row(FpatchI(0, 2));
+  // if (!igl::arap_solve(vert_pos, arap_data, VpatchIMapped)) {
+  //   std::cerr << "ARAP failed!" << std::endl;
+  //   return;
+  // }
+  // a single fixed vertex: it only removes the translation, the shape of
+  // every triangle is free
   igl::ARAPData arap_data;
   arap_data.max_iter = 50;             // Number of ARAP iterations
-  Eigen::VectorXi vert_constraints(3); // No constraints
+  Eigen::VectorXi vert_constraints(1);
   vert_constraints(0) = FpatchI(0, 0);
-  vert_constraints(1) = FpatchI(0, 1);
-  vert_constraints(2) = FpatchI(0, 2);
   // ARAP works in 2D
   int dim = 2;
   igl::arap_precomputation(VpatchI, FpatchI, dim, vert_constraints, arap_data);
 
   // Step 4: Run ARAP solver
-  MatrixXd vert_pos(3, 2);
+  MatrixXd vert_pos(1, 2);
   vert_pos.row(0) = VpatchIMapped.row(FpatchI(0, 0));
-  vert_pos.row(1) = VpatchIMapped.row(FpatchI(0, 1));
-  vert_pos.row(2) = VpatchIMapped.row(FpatchI(0, 2));
   if (!igl::arap_solve(vert_pos, arap_data, VpatchIMapped)) {
     std::cerr << "ARAP failed!" << std::endl;
+    // (edgeLengths2D must be filled anyway: the 2D lengths are the 3D ones)
+    igl::edge_lengths(VpatchI, FpatchI, edgeLengths2D);
     return;
   }
   // update the saved guess
@@ -347,6 +516,23 @@ void PBD::mapTo2D(int i, int globIteration, std::map<int, int> &mapPatchToFull,
 
     igl::edge_lengths(patchMappedTemp, FpatchI, edgeLengths2D);
 //    cout<<"checking after mapping function "<<edgeLengths2D.row(1305)<<endl;
+
+  // check: flipped triangles in the 2D map (usually slivers of the 3D mesh)
+  {
+    int NumNeg = 0, NumPos = 0;
+    for (int f = 0; f < FpatchI.rows(); f++) {
+      Eigen::RowVector2d a = VpatchIMapped.row(FpatchI(f, 0));
+      Eigen::RowVector2d b = VpatchIMapped.row(FpatchI(f, 1));
+      Eigen::RowVector2d c = VpatchIMapped.row(FpatchI(f, 2));
+      double A = (b - a)(0) * (c - a)(1) - (b - a)(1) * (c - a)(0);
+      if (A < 0) NumNeg++; else NumPos++;
+    }
+    // (orientation is arbitrary: the minority are the flipped ones)
+    int NumFlipped = std::min(NumNeg, NumPos);
+    if (NumFlipped > 0)
+      cout << "WARNING: patch " << i << ": " << NumFlipped
+           << " flipped triangles in the 2D map" << endl;
+  }
 }
 
 MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
@@ -364,7 +550,8 @@ MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
         currentStretch(i, j) = 0;
         continue;
       }
-      assert(restLengths(i, j) > 1e-5);
+      // assert(restLengths(i, j) > 1e-5);
+      assert(restLengths(i, j) > 0);
       // consisten computation with mapping computation
       currentStretch(i, j) = currentEdgeLengths(i, j) / restLengths(i, j) -
                              1; // centered around 1 if no stretch-> 0
@@ -411,14 +598,28 @@ MatrixXd PBD::computeStressAndVisualize(int globIteration, MatrixXd &color) {
     stressPerFace = currentStretch.cwiseAbs().rowwise().maxCoeff();
 //    igl::jet(stressPerFace, true, color);
     color.resize(F.rows(), 1);color= stressPerFace;
-    int n = globalBoundaryVector.rows();
-    for (int i = 0; i < n; i++) {
-      int v0 = globalBoundaryVector(i);
-      int v1 = globalBoundaryVector((i + 1) % n);
-      if (v1 < v0)
-        swap(v0, v1);
-      pair<int, int> currEdge = edgeToFaceAndIndex[make_pair(v0, v1)];
-      currentStretchSum += currentStretch(currEdge.first, currEdge.second);
+    // OLD: the concatenated boundary vector was walked as a single loop
+    // (fake edges between different boundary loops)
+    // int n = globalBoundaryVector.rows();
+    // for (int i = 0; i < n; i++) {
+    //   int v0 = globalBoundaryVector(i);
+    //   int v1 = globalBoundaryVector((i + 1) % n);
+    //   if (v1 < v0)
+    //     swap(v0, v1);
+    //   pair<int, int> currEdge = edgeToFaceAndIndex[make_pair(v0, v1)];
+    //   currentStretchSum += currentStretch(currEdge.first, currEdge.second);
+    // }
+    for (const std::vector<int> &Loop : globalBoundaryLoops) {
+      int n = Loop.size();
+      for (int i = 0; i < n; i++) {
+        int v0 = Loop[i];
+        int v1 = Loop[(i + 1) % n];
+        if (v1 < v0)
+          swap(v0, v1);
+        auto It = edgeToFaceAndIndex.find(make_pair(v0, v1));
+        if (It == edgeToFaceAndIndex.end()) continue;
+        currentStretchSum += currentStretch(It->second.first, It->second.second);
+      }
     }
   }
   // we are double counting all interior vertices , so we need to do the same
@@ -616,7 +817,8 @@ bool PBD::solve_DistanceConstraint(int v0, int v1, Vector3d &corr0,
   }
   pair<int, int> faceIndex = edgeToFaceAndIndex[make_pair(v0, v1)];
 
-    assert(restLengths(faceIndex.first, faceIndex.second) > 1e-5);
+    // assert(restLengths(faceIndex.first, faceIndex.second) > 1e-5);
+    assert(restLengths(faceIndex.first, faceIndex.second) > 0);
 
   corr = distanceStiffness * n *
          (d - restLengths(faceIndex.first, faceIndex.second)) / 2;

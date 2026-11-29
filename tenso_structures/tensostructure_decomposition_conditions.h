@@ -5,12 +5,14 @@
 #include "minimal_surface_curvatureAligned.h"
 #include "remesh_patch.h"
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "membrane_solver.h"
+#include "progress_log.h"
 #include <field_graph/basic_decomposition_conditions.h>
 #include <field_graph/patch_managing.h>
 
@@ -49,6 +51,30 @@ public:
   bool match_sing_cond;
   bool single_sing_cond;
   bool make_developable;
+  // NEW: with make_developable, a patch is correct only if the distortion of
+  // all its faces is below MaxDistortion (before MaxDistortion was unused)
+  bool check_distortion;
+
+
+  // NEW: timing of the global updates (membrane and developable), printed by
+  // PrintTiming
+  int num_global_updates = 0;
+  double time_membrane = 0, time_developable = 0;
+  double time_anchors = 0, time_positions = 0;
+  void ResetTiming() {
+    num_global_updates = 0;
+    time_membrane = time_developable = 0;
+    time_anchors = time_positions = 0;
+  }
+  void PrintTiming() const {
+    std::cout << "TIMING tenso condition: " << num_global_updates
+              << " membrane solves, " << time_membrane << " s membrane ("
+              << time_anchors << " s anchors, " << time_positions
+              << " s positions), " << time_developable << " s developable"
+              << std::endl;
+  }
+  // NEW: symmetry plane used to mirror the saved steps (before hardcoded)
+  Geo::Plane3<ScalarType> SymmPlane;
   bool save_steps;
   int MinSides;
   int MaxSides;
@@ -66,14 +92,15 @@ public:
     std::vector<std::vector<int>> FacesSave;
     PatchM.ComposeMeshFromPatches(VertPosSave, FacesSave);
 
-    Geo::Plane3<ScalarType> SymmetryPlane;
-    Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
-    Geo::Point3<ScalarType> Dir(1, 0, 0);
-    SymmetryPlane.Init(Center, Dir);
+    // Geo::Plane3<ScalarType> SymmetryPlane;
+    // Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
+    // Geo::Point3<ScalarType> Dir(1, 0, 0);
+    // SymmetryPlane.Init(Center, Dir);
+    // (the plane of the application)
 
     std::set<int> MiddleV;
     if (mirror)
-    MirrorMesh<ScalarType>(VertPosSave, FacesSave, SymmetryPlane, MiddleV);
+    MirrorMesh<ScalarType>(VertPosSave, FacesSave, SymmPlane, MiddleV);
 
     std::string FileName=std::string("./target_") + 
                              std::to_string(curr_step)+
@@ -94,14 +121,15 @@ public:
                              MOut.PatchesConnectivity[i]);
     }
 
-    Geo::Plane3<ScalarType> SymmetryPlane;
-    Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
-    Geo::Point3<ScalarType> Dir(1, 0, 0);
-    SymmetryPlane.Init(Center, Dir);
+    // Geo::Plane3<ScalarType> SymmetryPlane;
+    // Geo::Point3<ScalarType> Center(0, 0, 0); // MeshBox.Center();
+    // Geo::Point3<ScalarType> Dir(1, 0, 0);
+    // SymmetryPlane.Init(Center, Dir);
+    // (the plane of the application)
 
     std::set<int> MiddleV;
     if (mirror)
-    MirrorMesh<ScalarType>(VertPosMembSave, FacesMembSave, SymmetryPlane, MiddleV);
+    MirrorMesh<ScalarType>(VertPosMembSave, FacesMembSave, SymmPlane, MiddleV);
 
     std::string FileName=std::string("./membrane_") + 
               std::to_string(curr_step)+
@@ -109,6 +137,13 @@ public:
 
     WriteOBJ(FileName.c_str(),VertPosMembSave,FacesMembSave);
   }
+
+  // NEW: without this the decomposer never called SaveStatus/RestoreStatus:
+  // each rejected candidate was undone by a new UpdateGlobalData (one more
+  // membrane solve); now the membrane output is restored instead
+  // (always: the old library did not have NeedSaveStatus, the decomposer
+  // now calls SaveStatus / RestoreStatus only if it returns true)
+  virtual bool NeedSaveStatus() const override { return true; }
 
   virtual void SaveStatus() override {
     DDataOld = DData;
@@ -173,6 +208,9 @@ public:
     // if ((match_sing_cond) && 
     //   (!PatchM.MatchSingularity(IndexPatch)))
     //   return false;
+    // (enabled again, with its own option: default off, as before)
+    if ((match_sing_cond) && (!PatchM.MatchSingularity(IndexPatch)))
+      return false;
     
     if ((MaxSides>0)&&(PatchM.NumSides(IndexPatch)>MaxSides))return false;
 
@@ -205,9 +243,11 @@ public:
       DData.PerPatchIsSolveable.resize(IndexPatch + 1, false);
     }
 
-    if (!SolvablePatch(PatchM, IndexPatch)) {
-      DData.PerPatchIsSolveable[IndexPatch] = false;
-    }
+    // if (!SolvablePatch(PatchM, IndexPatch)) {
+    //   DData.PerPatchIsSolveable[IndexPatch] = false;
+    // }
+    // (it was only set to false, never to true)
+    DData.PerPatchIsSolveable[IndexPatch] = SolvablePatch(PatchM, IndexPatch);
   }
 
   bool UpdateGlobalData(const Geo::PatchManaging<ScalarType> &PatchM) override {
@@ -225,8 +265,18 @@ public:
     if (save_steps)
       SaveDecompMesh(PatchM);
 
-    if (!InSolvable)
+    // if (!InSolvable)
+    //   return false;
+    // (the distances of the previous layout stayed, and the decomposer, which
+    // does not look at the returned value, judged the patches on them: no
+    // distances, so no patch is correct until the layout is solvable)
+    // (no patch correct while the layout is not solvable: before the
+    // distances of the previous layout were kept)
+    if (!InSolvable) {
+      DData.SolvedVertDistances.clear();
+      DData.SolvedFaceDistances.clear();
       return false;
+    }
 
     std::vector<std::pair<int, int>> Boundary;
     std::vector<int> BoundaryVerts;
@@ -243,11 +293,58 @@ public:
 
     bool FixCorn = true;
     
-    MembraneSolver<ScalarType>::SolveTenso(
+    // MembraneSolver<ScalarType>::SolveTenso(
+    //     TargetPos3D, Faces, Boundary, BoundaryVerts, MParam, MOut, FixCorn);
+    // (a membrane not solved is the target itself, error zero: before the
+    // patches were accepted on it; now no patch is correct)
+    auto TimeM0 = std::chrono::steady_clock::now();
+    // bool MembraneSolved = MembraneSolver<ScalarType>::SolveTenso(
+    //     TargetPos3D, Faces, Boundary, BoundaryVerts, MParam, MOut, FixCorn);
+    // (the two steps of SolveTenso, timed)
+    MembraneSolver<ScalarType>::SolveTensoAnchors(
+        TargetPos3D, Faces, Boundary, BoundaryVerts, MParam, MOut);
+    auto TimeM1 = std::chrono::steady_clock::now();
+    bool MembraneSolved = MembraneSolver<ScalarType>::SolveTensoPositions(
         TargetPos3D, Faces, Boundary, BoundaryVerts, MParam, MOut, FixCorn);
+    time_anchors += std::chrono::duration<double>(TimeM1 - TimeM0).count();
+    time_positions += std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - TimeM1)
+                          .count();
+    num_global_updates++;
+    time_membrane += std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - TimeM0)
+                         .count();
+    // (short progress on the console)
+    int NumPatches = 0;
+    for (size_t i = 0; i < PatchM.NumPatches(); i++)
+      if (!PatchM.isEmpty(i))
+        NumPatches++;
+    double StepTime = std::chrono::duration<double>(
+                          std::chrono::steady_clock::now() - TimeM0)
+                          .count();
+    if (!MembraneSolved) {
+      std::cout << "WARNING: membrane not solved in the decomposition step"
+                << std::endl;
+      TensoLog::Console() << "  step " << num_global_updates << ": "
+                          << NumPatches << " patches, membrane NOT solved ("
+                          << StepTime << " s)" << std::endl;
+      DData.SolvedVertDistances.clear();
+      DData.SolvedFaceDistances.clear();
+      return false;
+    }
     
-    if (make_developable)
-      bool HasP= (MembraneSolver<ScalarType>::SolveDevelopable(DParam,MOut));
+    // if (make_developable)
+    //   bool HasP= (MembraneSolver<ScalarType>::SolveDevelopable(DParam,MOut));
+    // (the distortion is now used by IsCorrectAfterGlobalData)
+    // MOut.FaceDistortion.clear();
+    // (as the original: not cleared)
+    if (make_developable) {
+      auto TimeD0 = std::chrono::steady_clock::now();
+      MembraneSolver<ScalarType>::SolveDevelopable(DParam, MOut);
+      time_developable += std::chrono::duration<double>(
+                              std::chrono::steady_clock::now() - TimeD0)
+                              .count();
+    }
   
     DData.SolvedVertDistances.clear();
     DData.SolvedFaceDistances.clear();
@@ -280,6 +377,19 @@ public:
     //   std::cout << "DONE" << std::endl;
     if (save_steps)
       SaveMembraneMesh(PatchM);
+
+    // (short progress on the console: max distance in % of MaxErr)
+    ScalarType MaxDist = 0;
+    for (size_t i = 0; i < DData.SolvedVertDistances.size(); i++)
+      MaxDist = std::max(MaxDist, DData.SolvedVertDistances[i]);
+    StepTime = std::chrono::duration<double>(
+                   std::chrono::steady_clock::now() - TimeM0)
+                   .count();
+    TensoLog::Console() << "  step " << num_global_updates << ": "
+                        << NumPatches << " patches, membrane solved, "
+                        << MOut.FixedTenso.size() << " anchors, max dist "
+                        << (MaxErr > 0 ? 100 * MaxDist / MaxErr : 0)
+                        << "% of max err (" << StepTime << " s)" << std::endl;
     return true;
   }
 
@@ -288,6 +398,9 @@ public:
                                 std::vector<ScalarType> &FaceV) const override {
     assert(IndexPatch < PatchM.NumPatches());
     assert(IndexPatch < PatchM.PData.SubPatchFacesToOriginal.size());
+    // (no distances: nothing, the decomposer skips the patch)
+    if (DData.SolvedFaceDistances.size() == 0)
+      return;
     for (size_t i = 0; i < PatchM.PData.SubPatchFacesToOriginal[IndexPatch].size(); i++) {
       int IndexF = PatchM.PData.SubPatchFacesToOriginal[IndexPatch][i];
       assert(IndexF >= 0);
@@ -322,6 +435,22 @@ public:
       if (FaceV[i] >= MaxErr)
         return false;
 
+    // NEW: distortion of the developable (per face of the mesh)
+    if (make_developable && check_distortion && (MaxDistortion > 0)) {
+      // (developable not computed or on another mesh: not checked)
+      // if (MOut.FaceDistortion.size() != Faces.size())
+      //   return false;
+      if (MOut.FaceDistortion.size() == Faces.size())
+      for (size_t i = 0;
+           i < PatchM.PData.SubPatchFacesToOriginal[IndexPatch].size(); i++) {
+        int IndexF = PatchM.PData.SubPatchFacesToOriginal[IndexPatch][i];
+        assert(IndexF >= 0);
+        assert(IndexF < (int)MOut.FaceDistortion.size());
+        if (MOut.FaceDistortion[IndexF] >= MaxDistortion)
+          return false;
+      }
+    }
+
     return true;
   }
 
@@ -329,8 +458,9 @@ public:
 
   void Init(const ScalarType _MaxErr, const ScalarType _MaxDistortion) {
     MaxErr = _MaxErr;
-    Geo::Box3<ScalarType> BBox;
-    BBox.Init(TargetPos3D);
+    // (not used)
+    // Geo::Box3<ScalarType> BBox;
+    // BBox.Init(TargetPos3D);
     MaxDistortion = _MaxDistortion;
     // MaxSides=_MaxSides;
   }
@@ -355,6 +485,10 @@ public:
     match_sing_cond = true;
     single_sing_cond = true;
     make_developable =true;
+    // check_distortion = true;
+    check_distortion = false;
+    SymmPlane.Init(Geo::Point3<ScalarType>(0, 0, 0),
+                   Geo::Point3<ScalarType>(1, 0, 0));
     MinSides = 3;
     MaxSides = 6;
     // DData.SolvedVertDistances =

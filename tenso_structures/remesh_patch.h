@@ -7,6 +7,7 @@
 #include <limits>
 #include <point3.h>
 #include <triangular_remesh.h>
+#include "progress_log.h"
 #include <vector>
 
 template <class ScalarType> class RemeshPatch {
@@ -102,7 +103,10 @@ public:
     BB.Init(VertPos);
     ScalarType Err = BB.Diag() * 0.01;
     RemP.max_error = Err;
-    RemP.writeMSG = true;
+    // RemP.writeMSG = true;
+    // (printf of the remesher: not redirected with std::cout, so off when the
+    // Batch Process is quiet)
+    RemP.writeMSG = (std::cout.rdbuf() == TensoLog::ConsoleBuf());
 
     SetFeaturesVect(Connectivity, Boundary, RemP.IsFaceEFeature);
     SetCornerVect(VertPos, Corners, RemP.IsVertCorner);
