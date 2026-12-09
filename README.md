@@ -68,7 +68,8 @@ Expected folder layout (the paths are relative):
 
 Gurobi is found automatically in `/Library/gurobi<version>/macos_universal2`
 (the most recent version); otherwise pass `-DGUROBI_HOME=<path>`. The ImGui
-folder is set by `IMGUI_DIR` at the top of `CMakeLists.txt`.
+folder defaults to `~/imgui`; pass `-DIMGUI_DIR=<path>` to change it (and
+`-DTRACEFIELD_ROOT=<path>` if TracingFieldLib is not a sibling folder).
 
 ```
 mkdir build && cd build
@@ -77,7 +78,7 @@ make -j
 ```
 
 Release with `-O3 -march=native` by default; with `CMAKE_BUILD_TYPE=Debug`
-the address / undefined behaviour sanitizers are on.
+add `-DENABLE_SANITIZERS=ON` for the address / undefined behaviour sanitizers.
 
 ## Usage
 

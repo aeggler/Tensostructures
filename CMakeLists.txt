@@ -12,38 +12,65 @@ endif()
 
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -flto" )
 
-#set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
-set(IMGUI_DIR "/Users/aeggler/imgui/" CACHE INTERNAL "")
-set(TRACEFIELD_DIR = "../TracingFieldLib/include" CACHE INTERNAL "")
-set(GLDRAW_DIR = "../TracingFieldLib/include/GLFunctions/" CACHE INTERNAL "")
-set(EIGENPATH  = "../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
+# ---------------------------------------------------------------------------
+# External dependencies (override on the command line with -D<VAR>=<path>)
+# ---------------------------------------------------------------------------
+# Dear ImGui source tree (https://github.com/ocornut/imgui)
+set(IMGUI_DIR "$ENV{HOME}/imgui" CACHE PATH "Path to the Dear ImGui source tree")
 
+# TracingFieldLib, expected as a sibling checkout by default
+set(TRACEFIELD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../TracingFieldLib" CACHE PATH "Path to the TracingFieldLib checkout")
+set(TRACEFIELD_DIR "${TRACEFIELD_ROOT}/include")
+set(EIGENPATH "${TRACEFIELD_ROOT}/external_lib/eigen-3.4.0/")
+set(IGLLIB "${TRACEFIELD_ROOT}/external_lib/libigl/include/")
 
-#set(SANITIZE_FLAGS "-fsanitize=address -fsanitize=undefined")
-#set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${SANITIZE_FLAGS} -g -O1")
-#set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} ${SANITIZE_FLAGS}")
+# Gurobi (commercial, needs a license): the headers are required to compile.
+# Found automatically in /Library/gurobi<version>/macos_universal2 (the most
+# recent version); override with -DGUROBI_HOME=<path> or $GUROBI_HOME.
+if(NOT GUROBI_HOME AND DEFINED ENV{GUROBI_HOME})
+    set(GUROBI_HOME "$ENV{GUROBI_HOME}")
+endif()
+if(NOT GUROBI_HOME)
+    file(GLOB _gurobi_dirs "/Library/gurobi*/macos_universal2")
+    if(_gurobi_dirs)
+        if(CMAKE_VERSION VERSION_LESS 3.18)
+            list(SORT _gurobi_dirs)
+        else()
+            list(SORT _gurobi_dirs COMPARE NATURAL)
+        endif()
+        list(REVERSE _gurobi_dirs)
+        list(GET _gurobi_dirs 0 GUROBI_HOME)
+    else()
+        message(FATAL_ERROR "Gurobi not found in /Library/gurobi*/macos_universal2. Pass -DGUROBI_HOME=<path> (see README.md).")
+    endif()
+endif()
+set(GUROBI_HOME "${GUROBI_HOME}" CACHE PATH "Path to the Gurobi installation (contains include/gurobi_c++.h)")
+set(GUROBI_PATH "${GUROBI_HOME}")
 
-set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
+foreach(_dir IMGUI_DIR TRACEFIELD_ROOT GUROBI_HOME)
+    if(NOT EXISTS "${${_dir}}")
+        message(FATAL_ERROR "${_dir} not found: '${${_dir}}'. Pass -D${_dir}=<path> (see README.md).")
+    endif()
+endforeach()
+
+# Address / undefined behaviour sanitizers for Debug builds (off by default)
+option(ENABLE_SANITIZERS "Enable ASan/UBSan in Debug builds" OFF)
+if(ENABLE_SANITIZERS)
+    set(SANITIZE_FLAGS "-fsanitize=address -fsanitize=undefined")
+    set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${SANITIZE_FLAGS} -g -O1")
+    set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} ${SANITIZE_FLAGS}")
+endif()
+
+# TracingFieldLib's quadrangulation look-up table (read at runtime by LoadLUT())
+add_definitions(-DLUT_PATH="${TRACEFIELD_DIR}/Lut.txt")
 
 include_directories(${TRACEFIELD_DIR})
 include_directories(${IMGUI_DIR})
 include_directories(${IMGUI_DIR}/backends)
 include_directories(/opt/homebrew/include)
 include_directories(${EIGENPATH})
-#/Library//macos_universal2/include
-set(GUROBI_PATH  = "/Library/gurobi1200/macos_universal2/" CACHE INTERNAL "")
-set(GUROBI_COMPILER     = gurobi_c++)
-set(GUROBI_LIB          = gurobi120)
-#set(GUROBI_LIB          = gurobi95)
-set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
-
 include_directories(${GUROBI_PATH})
 include_directories(${GUROBI_PATH}/include)
-
-#if(USE_DIRECTIONAL)
-#    include_directories(${DIRECTIONALPATH})
-#endif()
-
 include_directories(${IGLLIB})
 
 # Find GLEW (installed via Homebrew)

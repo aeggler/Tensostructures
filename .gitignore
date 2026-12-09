@@ -60,3 +60,10 @@ build/Makefile
 /test_data/subSuf_4
 /test_data/vase
 /test_data/Yas_symm
+
+# IDE / OS / build artifacts
+.DS_Store
+.idea/
+build/
+build_old/
+cmake-build-debug/
